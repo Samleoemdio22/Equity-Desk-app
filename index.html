@@ -1,0 +1,211 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="referrer" content="no-referrer">
+<meta name="app" content="equity-desk-relay-v1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' https://telegram.org https://cdn.jsdelivr.net; style-src 'unsafe-inline'; connect-src wss://public.cloud.shiftr.io https://ntfy.sh; base-uri 'none'; form-action 'none'">
+<title>Equity Desk</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/mqtt@5.10.3/dist/mqtt.min.js"></script>
+<style>
+:root{color-scheme:dark;--bg:#101820;--panel:#192631;--text:#eff4f6;--muted:#a9bac5;--accent:#70ddbf}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:16px/1.5 system-ui,sans-serif}
+main{max-width:760px;margin:auto;padding:calc(22px + env(safe-area-inset-top)) 18px 40px}
+header p,h1,h2,h3{margin:0}h1{font-size:clamp(2rem,7vw,3rem);letter-spacing:-.05em;line-height:1.05}
+.muted{color:var(--muted);font-size:.875rem}header .muted{margin:8px 0 16px}
+nav{display:flex;gap:6px;flex-wrap:wrap;margin:18px 0}button{font:inherit;color:var(--text);background:var(--panel);
+border:1px solid #3b505e;border-radius:10px;padding:8px 12px;cursor:pointer}button[aria-pressed=true]{color:#102a23;background:var(--accent);border-color:var(--accent)}
+button:focus-visible{outline:2px solid white;outline-offset:3px}.card{background:var(--panel);padding:16px;margin:12px 0;border-radius:14px}
+.card h3{font-size:1rem}.card p{margin:6px 0;overflow-wrap:anywhere;white-space:pre-wrap}.amount{font-size:1.75rem;color:var(--accent);font-variant-numeric:tabular-nums}a{color:var(--accent)}
+</style>
+</head>
+<body>
+<main>
+<header><h1>Equity Desk</h1><p class="muted" id="status" role="status">Paper trading · Apertura…</p></header>
+<nav aria-label="Sezioni" id="tabs"></nav>
+<div id="view"></div>
+</main>
+<script>
+const tg = window.Telegram?.WebApp;
+tg?.ready();
+tg?.expand();
+const status = document.getElementById('status');
+const view = document.getElementById('view');
+const tabs = document.getElementById('tabs');
+const params = new URLSearchParams(location.hash.slice(1));
+const topic = params.get('t'), encodedKey = params.get('k');
+const encoder = new TextEncoder();
+const stateAAD = encoder.encode('equity-desk:v1:state');
+const controlAAD = encoder.encode('equity-desk:v1:control');
+let state, tab = 'Base', mqttClient, channel, aes, fallbackTimer, fromFallback = false;
+const money = new Intl.NumberFormat('it-IT', {style:'currency', currency:'USD'});
+const date = new Intl.DateTimeFormat('it-IT', {dateStyle:'short', timeStyle:'short', timeZone:'Europe/Rome'});
+const when = t => t ? date.format(new Date(t * 1000)) : '—';
+const phases = {waiting_alpaca:'In attesa di Alpaca',holiday:'Mercato chiuso per calendario',closed:'Fuori seduta',
+  open:'Seduta aperta',no_fresh_quotes:'In attesa di prezzi aggiornati',data_error:'Errore dati Alpaca'};
+const wakes = {pending:'Programmato',awaiting_price:'In attesa del prezzo',running:'In corso',done:'Fatto',
+  failed:'Errore',expired:'Scaduto',cancelled:'Annullato'};
+const kinds = {brief:'Brief del mattino',preopen:'Prima dell’apertura',open_review:'Dopo l’apertura',
+  preclose:'Prima della chiusura',close_review:'Bilancio della giornata',followup:'Riesame'};
+function add(parent, tag, content, cls) {
+  const el = document.createElement(tag); el.textContent = content;
+  if (cls) el.className = cls;
+  parent.append(el); return el;
+}
+function card(title) {
+  const el = add(view, 'section', '', 'card'); add(el, 'h3', title); return el;
+}
+for (const name of ['Base','Lab','Notizie','Risvegli']) {
+  const el = add(tabs, 'button', name);
+  el.setAttribute('aria-pressed', String(name === tab));
+  el.onclick = () => {tab = name; render();};
+}
+function render() {
+  for (const button of tabs.children) button.setAttribute('aria-pressed', String(button.textContent === tab));
+  if (!state) return;
+  view.replaceChildren();
+  if (tab === 'Base' || tab === 'Lab') {
+    for (const b of state.books.filter(b => (b.id === 'base') === (tab === 'Base'))) {
+      const el = card(b.label);
+      add(el, 'p', money.format(b.equity), 'amount');
+      const e = state.evidence[b.id];
+      add(el, 'p', 'Liquidità ' + money.format(b.cash) + ' · ' + b.positions + ' posizioni');
+      add(el, 'p', e.closed + ' operazioni chiuse · calo dal picco ' + e.drawdown_pct + '%', 'muted');
+      if (b.id === 'base' && b.kind === 'base') add(el, 'p', 'In attesa della prima strategia validata.');
+      for (const p of state.positions.filter(p => p.book === b.id)) {
+        add(el, 'p', p.symbol + ' · ' + p.quantity + ' azioni · ingresso ' + money.format(p.price)
+            + ' · stop ' + money.format(p.stop) + (p.overnight ? ' · può restare overnight' : ' · in giornata'));
+        add(el, 'p', p.thesis, 'muted');
+      }
+      for (const f of state.fills.filter(f => f.book === b.id).slice(0,4))
+        add(el, 'p', when(f.at) + ' · ' + f.symbol + ' · ' + (f.side === 'buy' ? 'Compra' : 'Vende') + ' a ' +
+            money.format(f.price) + (f.pnl === null ? '' : ' · ' + money.format(f.pnl)) + ' · ' + f.why, 'muted');
+    }
+    if (state.state.benchmarks) {
+      const b = state.state.benchmarks;
+      if (b.basket_pct !== undefined) add(card('Confronto prezzi'), 'p', 'Paniere ' + b.basket_pct + '% · SPY ' + b.spy_pct + '%');
+    }
+  } else if (tab === 'Notizie') {
+    if (!state.reports.length) add(card('In attesa del primo giro'), 'p', 'Qui troverai notizie, fonti e analisi del desk.');
+    for (const r of state.reports) {
+      const body = JSON.parse(r.body), el = card((kinds[r.kind] || r.kind) + ' · ' + when(r.at));
+      add(el, 'p', body.brief);
+      for (const [name,text] of Object.entries(body.analysts || {})) {
+        const details = add(el, 'details', ''); add(details,'summary',name); add(details,'p',text);
+      }
+      for (const n of (body.news || []).slice(0,8)) {
+        const p = add(el,'p',n.source + ' · ');
+        try {
+          const url = new URL(n.url);
+          if (url.protocol !== 'https:') throw new Error();
+          const link = add(p, 'a', n.title); link.href = url.href; link.target = '_blank'; link.rel = 'noopener noreferrer';
+        } catch { add(p,'span',n.title); }
+      }
+    }
+  } else {
+    if (!state.wakes.length) add(card('Nessun risveglio'), 'p', 'Il calendario si popola quando Alpaca è collegato.');
+    const list = [...state.wakes].sort((a,b) => {
+      const urgency = x => ['pending','awaiting_price','running'].includes(x.status) ? 0 : 1;
+      return urgency(a) - urgency(b) || (urgency(a) ? b.due - a.due : a.due - b.due);
+    });
+    for (const w of list.slice(0,30)) {
+      const el = card((kinds[w.kind] || w.kind) + ' · ' + (wakes[w.status] || w.status));
+      add(el,'p',when(w.due) + (w.symbol ? ' · ' + w.symbol + ' sopra ' + money.format(w.trigger) : ''));
+      if (w.kind === 'followup') add(el,'p',w.reason,'muted');
+      if (tg?.initData && mqttClient?.connected && ['pending','awaiting_price'].includes(w.status)) {
+        const button = add(el,'button','Annulla');
+        button.onclick = async () => {
+          button.disabled = true;
+          try {
+            await cancelWake(w.id);
+            add(el,'p','Richiesta inviata. Attendo la conferma del desk.');
+          } catch {button.disabled = false; add(el,'p','Impossibile inviare. Riprova quando torna la connessione.');}
+        };
+      }
+    }
+  }
+}
+function showStatus() {
+  if (!state) return;
+  const age = Date.now() / 1000 - state.relay_at;
+  status.textContent = 'Paper trading · ' + (phases[state.state.market] || 'In preparazione')
+    + (state.state.feed ? ' · ' + state.state.feed.toUpperCase() : '')
+    + (age > 125 || fromFallback ? ' · Ultimo aggiornamento ' + when(state.relay_at) : '');
+}
+function decode64(encoded) {
+  const value = encoded.replace(/-/g, '+').replace(/_/g, '/');
+  return Uint8Array.from(atob(value.padEnd(Math.ceil(value.length / 4) * 4, '=')), ch => ch.charCodeAt(0));
+}
+async function ingest(packet, fallback) {
+  if (packet.byteLength < 28 || packet.byteLength > 262144) return;
+  try {
+    const raw = await crypto.subtle.decrypt({name:'AES-GCM',iv:packet.slice(0,12),additionalData:stateAAD},
+      aes, packet.slice(12));
+    const stream = new Blob([raw]).stream().pipeThrough(new DecompressionStream('gzip'));
+    const next = JSON.parse(await new Response(stream).text());
+    if (!next.paper || !Number.isFinite(next.relay_at) || next.relay_at > Date.now()/1000 + 90 || next.relay_at < (state?.relay_at || 0)) return;
+    state = next;
+    fromFallback = fallback;
+    showStatus();
+    render();
+  } catch {}
+}
+async function cancelWake(id) {
+  if (!mqttClient?.connected || !tg?.initData) throw new Error();
+  const nonce = crypto.getRandomValues(new Uint8Array(12));
+  const raw = encoder.encode(JSON.stringify({action:'cancel',id,expires:Math.floor(Date.now()/1000)+60,init:tg.initData}));
+  const sealed = new Uint8Array(await crypto.subtle.encrypt({name:'AES-GCM',iv:nonce,additionalData:controlAAD},aes,raw));
+  const packet = new Uint8Array(nonce.length + sealed.length);
+  packet.set(nonce); packet.set(sealed,nonce.length);
+  return new Promise((resolve,reject) => mqttClient.publish(channel + '/control',packet,{qos:1},err => err ? reject(err) : resolve()));
+}
+async function pollFallback() {
+  if (state && !fromFallback && Date.now()/1000 - state.relay_at < 110) return;
+  try {
+    const response = await fetch('https://ntfy.sh/eq-' + topic + '/json?poll=1&since=1h',
+      {cache:'no-store',signal:AbortSignal.timeout(9000)});
+    if (!response.ok) return;
+    for (const line of (await response.text()).trim().split('\n').reverse()) {
+      if (!line) continue;
+      const event = JSON.parse(line);
+      if (event.event === 'message' && event.message.startsWith('eq1.')) {
+        await ingest(decode64(event.message.slice(4)),true);
+        break;
+      }
+    }
+  } catch {}
+}
+async function start() {
+  if (!topic || !/^[a-f0-9]{48}$/.test(topic) || !encodedKey || !/^[A-Za-z0-9_-]{43}$/.test(encodedKey)) {
+    status.textContent = 'Apri Equity Desk dal pulsante del tuo bot Telegram.';
+    return;
+  }
+  if (!window.crypto?.subtle || !window.DecompressionStream) {
+    status.textContent = 'Per aprire il desk serve una versione recente di Telegram o Safari.';
+    return;
+  }
+  aes = await crypto.subtle.importKey('raw',decode64(encodedKey),'AES-GCM',false,['encrypt','decrypt']);
+  const digest = new Uint8Array(await crypto.subtle.digest('SHA-256',encoder.encode(topic+':mqtt')));
+  channel = 'ed/' + Array.from(digest.slice(0,16),byte => byte.toString(16).padStart(2,'0')).join('');
+  status.textContent = 'In attesa dei dati cifrati…';
+  if (window.mqtt) {
+    mqttClient = mqtt.connect('wss://public.cloud.shiftr.io:443/',{username:'public',password:'public',
+      reconnectPeriod:5000,connectTimeout:10000});
+    mqttClient.on('connect',() => mqttClient.subscribe(channel+'/state',{qos:1}));
+    mqttClient.on('message',(name,bytes) => {if (name === channel+'/state') ingest(bytes,false);});
+    mqttClient.on('close',render);
+    mqttClient.on('error',() => {});
+  }
+  fallbackTimer = setInterval(pollFallback,45000);
+  setTimeout(() => {
+    if (!state) status.textContent = 'Connessione in corso. Controllo anche il canale di riserva…';
+    pollFallback();
+  },15000);
+  setInterval(showStatus,30000);
+}
+start().catch(() => {status.textContent = 'Impossibile aprire il desk. Riapri la Mini App da Telegram.';});
+</script>
+</body>
+</html>

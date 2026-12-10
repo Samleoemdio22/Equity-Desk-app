@@ -293,7 +293,7 @@
   }
 
   function researchEvidence(parent, research) {
-    const {live, archive, replay, replay_quotes: quoteReplay, judge, agents} = research;
+    const {live, archive, replay, replay_quotes: quoteReplay, judge, agents, earnings} = research;
     if (!live && !archive && !replay && !judge && !agents?.length) return;
     title(parent,'Dati e verifica');
     const grid = node('div','research-grid');
@@ -310,6 +310,15 @@
       const details = [daySpan(archive.first_day,archive.last_day),feedLabel(archive.feed)].filter(Boolean);
       item.append(node('h2','','Archivio di mercato'),node('p','muted',details.join(' · ')));
       researchMetrics(item,[['Barre al minuto',count(archive.bars)],['Barre giornaliere',count(archive.daily_bars)],['Quotazioni',count(archive.quotes)]]);
+    }
+    if (earnings?.checked_at) {
+      const item = card(grid,'research-card');
+      item.append(node('h2','','Trimestrali'),node('p','muted','Calendario indicativo Nasdaq'));
+      for (const event of earnings.events || []) {
+        item.append(node('p','thin',`${event.symbol} · ${event.day} · ${event.timing}`));
+      }
+      if (!earnings.events?.length) item.append(node('p','muted thin','Nessun evento per i titoli seguiti nelle date disponibili.'));
+      if (!earnings.complete) item.append(node('p','muted thin',`Date consultate: ${earnings.days} su ${earnings.requested_days}.`));
     }
     for (const [label, report] of [['Replay storico',replay],['Verifica bid/ask',quoteReplay]]) {
       if (!report?.status || (report === quoteReplay && replay?.mode === 'archived_quotes')) continue;
@@ -332,6 +341,10 @@
         researchMetrics(row,[['Netto',pct(entry.net)],['Calo max',drawdownPct(entry.drawdown)],['Sedute',count(entry.sessions)],
           ['Chiusure',count(entry.closed)],['Risultato chiuso',usd(entry.pnl)]]);
         if (entry.reason) row.append(node('p','muted',entry.reason));
+        if (entry.exits?.closed) {
+          researchMetrics(row,[['Uscite a stop',count(entry.exits.stops)],['Di cui trailing',count(entry.exits.trails)],
+            ['Overnight chiusi',count(entry.exits.overnight)],['Netto overnight',usd(entry.exits.overnight_pnl)]]);
+        }
         if (entry.benchmark) {
           const benchmark = entry.benchmark;
           const match = node('div','research-benchmark');

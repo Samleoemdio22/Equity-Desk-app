@@ -163,6 +163,12 @@ details[open] > summary .chevron { transform: rotate(90deg) }
 .position-data { display: flex; flex-wrap: wrap; column-gap: .85rem; row-gap: .2rem; margin-top: .42rem }
 .position-data span { font-size: .8rem; color: var(--muted) }
 .position-data b { color: var(--text); font-weight: 640 }
+.base-allocations, .position-allocations { overflow-wrap: anywhere }
+.base-allocations > p { margin-top: .33rem }
+.base-allocations .line-item { margin-top: .62rem; padding-bottom: 0 }
+.position-allocations ul { margin: .35rem 0 0; padding-left: 1.15rem }
+.position-allocations li + li { margin-top: .48rem }
+.position-allocations .position-data { margin-top: .2rem }
 .sources { margin: .58rem 0 0; padding-left: 1.12rem }
 .sources li { margin-top: .45rem; font-size: .86rem; overflow-wrap: anywhere }
 .source-name { color: var(--muted); font-size: .73rem; display: block }

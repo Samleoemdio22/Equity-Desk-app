@@ -48,6 +48,7 @@
   const signedUsd = value => Number.isFinite(value) && value > 0 ? '+' + usd(value) : usd(value);
   const pct = value => Number.isFinite(value) ? percent.format(value/100) : '—';
   const count = value => Number.isFinite(value) ? quantity.format(value) : '—';
+  const sharePct = value => count(value) + '%';
   const drawdownPct = value => Number.isFinite(value) ? pct(-Math.abs(value)) : '—';
   const tint = value => value > 0 ? 'positive' : value < 0 ? 'negative' : 'neutral';
   const isInactive = entry => entry.active === 0 || entry.active === false;
@@ -224,13 +225,16 @@
     header.append(node('h2','',book.label === 'Base' ? 'Portafoglio Base' : book.label || 'Portafoglio Base'));
     fee(header);
     const change = state.evidence[book.id]?.net_return_pct;
-    const amount = node('p','book-amount num',fmt(book.equity));
+    const base = book.id === 'base' ? state.v2?.base : null;
+    const equity = base?.equity_usd ?? book.equity;
+    const cash = base?.cash_usd ?? book.cash;
+    const amount = node('p','book-amount num',fmt(equity));
     amount.append(node('span','coin','USD'));
     item.append(header,amount,node('p','change ' + tint(change),Number.isFinite(change) ? pct(change) + ' dall’avvio' : 'Rendimento in attesa'));
     chart(item,book);
     const metrics = node('div','book-extra thin');
-    const allCash = book.cash === book.equity && book.positions === 0;
-    metrics.append(node('p','muted',allCash ? 'Tutto in liquidità' : 'Liquidità ' + usd(book.cash)),
+    const allCash = cash === equity && book.positions === 0;
+    metrics.append(node('p','muted',allCash ? 'Tutto in liquidità' : 'Liquidità ' + usd(cash)),
       node('p','muted',Number.isFinite(book.positions) ? count(book.positions) + (book.positions === 1 ? ' posizione aperta' : ' posizioni aperte') : ''));
     const connection = node('p','desk-network muted');
     connection.dataset.deskNetwork = '';
@@ -270,6 +274,48 @@
         person.append(action);
       } else person.append(node('p','muted','Nessuna azione registrata.'));
       item.append(person);
+    }
+  }
+
+  function baseAllocations(parent, compact = false) {
+    const base = state.v2?.base;
+    if (!Array.isArray(base?.allocations)) return;
+    const allocations = base.allocations.filter(a => a?.label || a?.id);
+    const item = card(parent,'base-allocations');
+    item.append(node('h2','','Strategie del Base'));
+    if (!allocations.length) item.append(node('p','muted','Nessuna strategia assegnata.'));
+    if (compact) {
+      if (allocations.length) {
+        const active = allocations.filter(a => a.active === true || a.active === 1).length;
+        const known = allocations.every(a => isInactive(a) || a.active === true || a.active === 1);
+        const summary = known
+          ? count(active) + ' su ' + count(allocations.length) + (active === 1 ? ' attiva' : ' attive')
+          : count(allocations.length) + (allocations.length === 1 ? ' strategia' : ' strategie');
+        item.append(node('p','muted',summary));
+      }
+      jump(item,'Vedi le allocazioni','base');
+      return;
+    }
+    for (const a of allocations) {
+      const row = node('article','line-item'), heading = node('div','card-top');
+      heading.append(node('h3','',a.label || a.id));
+      if (isInactive(a)) heading.append(pill('Non attiva'));
+      else if (a.active === true || a.active === 1) heading.append(pill('Attiva','mint'));
+      row.append(heading);
+      positionData(row,[
+        ['Peso assegnato',a.weight_pct,sharePct],['Esposizione',a.exposure_usd,usd],
+        ['Risultato',a.pnl_usd,signedUsd],['Posizioni',a.positions,count],
+      ].filter(([,value]) => Number.isFinite(value)).map(([label,value,format]) => [label,format(value)]));
+      item.append(row);
+    }
+    const limits = [['Per titolo',base.limits?.symbol_pct],['Per settore',base.limits?.sector_pct],
+      ['Overnight',base.limits?.overnight_pct],['Esposizione lorda',base.limits?.gross_pct]]
+      .filter(([,value]) => Number.isFinite(value));
+    if (limits.length) {
+      const row = node('div','line-item');
+      row.append(node('h3','','Limiti del Base'));
+      positionData(row,limits.map(([label,value]) => [label,sharePct(value)]));
+      item.append(row);
     }
   }
 
@@ -355,6 +401,35 @@
     return result;
   }
 
+  function positionData(parent, stats) {
+    if (!stats.length) return;
+    const metrics = node('div','position-data');
+    for (const [label,value] of stats) {
+      const detail = node('span','',label + ' ');
+      detail.append(node('b','num',value));
+      metrics.append(detail);
+    }
+    parent.append(metrics);
+  }
+
+  function positionAllocations(parent, position) {
+    if (position.book !== 'base' || !Array.isArray(position.allocations)) return;
+    const allocations = position.allocations.filter(a => a?.label);
+    if (!allocations.length) return;
+    const item = node('div','position-allocations thin'), list = node('ul');
+    item.append(node('h3','','Ripartizione per strategia'),list);
+    for (const a of allocations) {
+      const row = node('li');
+      row.append(node('strong','',a.label));
+      const stats = [['Azioni',a.quantity,count],['Ingresso',a.price,usd],['Stop',a.stop,usd]]
+        .filter(([,value]) => Number.isFinite(value)).map(([label,value,format]) => [label,format(value)]);
+      if (a.overnight === true || a.overnight === 1) stats.push(['Overnight','']);
+      positionData(row,stats);
+      list.append(row);
+    }
+    parent.append(item);
+  }
+
   function positions(parent, items, compact = false) {
     const panel = card(parent,'holdings');
     panel.append(node('h2','','Posizioni aperte'));
@@ -375,19 +450,14 @@
       row.open = expanded.get(key) || false;
       head.addEventListener('click',() => expanded.set(key,!row.open));
       row.append(head);
-      const metrics = node('div','position-data');
       const trailing = usesTrail(p.stop_kind);
       const stats = [['Azioni',count(p.quantity)],['Ingresso',usd(p.price)],
         [trailing ? 'Stop dinamico' : 'Stop',usd(p.stop)]];
       if (Number.isFinite(mark) && mark > 0) stats.push(['Ultimo prezzo',usd(mark)]);
       if (hasQuote && (p.return_pct == null || p.pnl == null)) stats.push(['Stima al lordo dei costi','']);
       if (trailing && Number.isFinite(p.peak)) stats.push(['Massimo',usd(p.peak)]);
-      for (const [label,value] of stats) {
-        const detail = node('span','',label + ' ');
-        detail.append(node('b','num',value));
-        metrics.append(detail);
-      }
-      row.append(metrics);
+      positionData(row,stats);
+      positionAllocations(row,p);
       if (p.thesis) row.append(node('p','brief thin',p.thesis));
       panel.append(row);
     }
@@ -401,7 +471,8 @@
     for (const trade of sells) {
       const row = node('article','instrument');
       const head = node('div','position-summary');
-      head.append(instrument(trade.symbol,when(trade.at)),positionResult(trade.return_pct,trade.pnl,usd(trade.price)));
+      const subtitle = [when(trade.at),trade.book === 'base' && trade.strategy_label].filter(Boolean).join(' · ');
+      head.append(instrument(trade.symbol,subtitle),positionResult(trade.return_pct,trade.pnl,usd(trade.price)));
       row.append(head);
       if (trade.why) row.append(node('p','muted closing-note',trade.why));
       item.append(row);
@@ -440,7 +511,10 @@
     positions(holdings,state.positions,true);
     if (base) {
       closedPositions(holdings,state.fills.filter(f => f.book === base.id));
-      collaborators(overview,base.id);
+      const sidebar = node('div','stack');
+      baseAllocations(sidebar,true);
+      collaborators(sidebar,base.id);
+      overview.append(sidebar);
     }
     view.append(overview,panel);
     const live = state.research?.live;
@@ -462,7 +536,8 @@
       const item = node('div','line-item'), heading = node('div','row');
       heading.append(node('strong','','' + f.symbol + ' · ' + (f.side === 'buy' ? 'Acquisto' : 'Vendita')),
         node('span','num ' + tint(f.pnl),f.pnl == null ? usd(f.price) : (f.pnl > 0 ? '+' : '') + usd(f.pnl)));
-      item.append(heading,node('p','muted',when(f.at) + ' · ' + quantity.format(f.quantity) + ' azioni a ' + usd(f.price)),
+      const strategy = f.book === 'base' && f.strategy_label ? ' · ' + f.strategy_label : '';
+      item.append(heading,node('p','muted',when(f.at) + ' · ' + quantity.format(f.quantity) + ' azioni a ' + usd(f.price) + strategy),
         node('p','brief',f.why));
       parent.append(item);
     }
@@ -488,7 +563,10 @@
     portfolio.append(holdings);
     positions(holdings,state.positions.filter(p=>p.book === b.id));
     closedPositions(holdings,fills);
-    collaborators(portfolio,b.id);
+    const sidebar = node('div','stack');
+    baseAllocations(sidebar);
+    collaborators(sidebar,b.id);
+    portfolio.append(sidebar);
     view.append(portfolio);
     title(view,'Registro operazioni');
     tradeList(disclosure(view,'base-fills','Ultimi eseguiti','Paper trading'),fills);

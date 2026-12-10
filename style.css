@@ -93,6 +93,21 @@ td, th { padding: .57rem .26rem; border-bottom: 1px solid var(--line) }
 thead th { background: #222b3a; color: var(--text); font-weight: 700 }
 td:not(:first-child), thead th:not(:first-child) { text-align: center }
 tr:last-child td, tbody tr:last-child th { border-bottom: 0 }
+.portfolio-comparison { margin-top: .75rem }
+.evidence-table th:first-child { width: 34%; overflow-wrap: anywhere }
+.evidence-table th { overflow-wrap: anywhere }
+.evidence-table td { white-space: nowrap }
+.research-grid { display: grid; gap: .75rem }
+.research-card h2 + p { margin-top: .3rem }
+.research-card, .research-summary { overflow-wrap: anywhere }
+.research-summary { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: .15rem 1rem }
+.research-metrics { display: flex; flex-wrap: wrap; gap: .4rem 1.1rem; margin: .62rem 0 0 }
+.research-metrics dd { margin: 0; font-size: .92rem; font-weight: 690 }
+.research-entry > p { margin-top: .45rem }
+.research-benchmark, .research-pair { margin-top: .68rem }
+.research-benchmark { background: var(--deep); border-radius: 8px; padding: .56rem .7rem }
+.research-benchmark h4, .research-pair h4 { font-size: .83rem; margin: 0 }
+.research-benchmark .research-metrics { margin-top: .36rem }
 details.card { padding: 0 }
 summary { list-style: none; display: block; cursor: pointer }
 summary::-webkit-details-marker { display:none }
@@ -135,6 +150,8 @@ details[open] > summary .chevron { transform: rotate(90deg) }
   .home-grid { display: grid; grid-template-columns: minmax(0,1.35fr) minmax(0,1fr); gap: .85rem; align-items: start }
   .home-grid .two { grid-template-columns: 1fr }
   .lab-grid { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap: .8rem; align-items: start }
+  .research-grid { grid-template-columns: repeat(2, minmax(0,1fr)) }
+  .research-wide { grid-column: 1 / -1 }
   .quick-value { font-size: 1.42rem }
 }
 @media (max-width: 349px) {
@@ -143,4 +160,5 @@ details[open] > summary .chevron { transform: rotate(90deg) }
   .wordmark { font-size: .94rem }
   .quick { padding: .65rem }
   table { font-size: .72rem }
+  .evidence-table td, .evidence-table th { padding-inline: .18rem }
 }

@@ -18,13 +18,26 @@
     cancelled:'Annullato',failed:'Errore',expired:'Scaduto'};
   const kinds = {brief:'Brief del mattino',preopen:'Prima dell’apertura',open_review:'Dopo l’apertura',
     preclose:'Prima della chiusura',close_review:'Bilancio di chiusura',followup:'Riesame'};
+  const replayStatuses = {completed:'Completato',complete:'Completato',done:'Completato',ready:'Completato',
+    running:'In corso',pending:'In attesa',unavailable:'Dati insufficienti',failed:'Errore',error:'Errore'};
+  const replayModes = {bars:'Barre storiche',minute_bars:'Barre al minuto',quotes:'Quotazioni storiche',
+    archived_quotes:'Quotazioni archiviate',candle_proxy:'Prezzi stimati da barre',
+    'quote-backed':'Quotazioni archiviate',quote_backed:'Quotazioni archiviate'};
+  const agentKinds = {news:'Notizie',market:'Mercato',technical:'Analisi tecnica',risk:'Rischio',
+    counter:'Controanalisi',critic:'Controanalisi',judge:'Selezione strategie'};
   let state, fallback = false, screen = 'today', cancelWake;
   const expanded = new Map(), pending = new Map();
   const now = () => Math.floor(Date.now()/1000);
   const fmt = value => Number.isFinite(value) ? numbers.format(value) : '—';
   const usd = value => Number.isFinite(value) ? fmt(value) + ' USD' : '—';
   const pct = value => Number.isFinite(value) ? percent.format(value/100) : '—';
+  const count = value => Number.isFinite(value) ? quantity.format(value) : '—';
+  const drawdownPct = value => Number.isFinite(value) ? pct(-Math.abs(value)) : '—';
   const tint = value => value > 0 ? 'positive' : value < 0 ? 'negative' : 'neutral';
+  const isInactive = entry => entry.active === 0 || entry.active === false;
+  const usesTrail = value => value === 'trailing' || value === 'dynamic';
+  const feedLabel = name => typeof name === 'string' ? name.toUpperCase() : '';
+  const daySpan = (first, last) => first && last && first !== last ? first + ' → ' + last : first || last;
   const when = ts => ts ? date.format(ts*1000) + ' · ' + clock.format(ts*1000) : '—';
   const moment = ts => {
     if (!ts) return '—';
@@ -112,7 +125,11 @@
       row.append(head);
       if (compact) row.append(node('p','muted',bookLabel(p.book)));
       const metrics = node('div','position-data');
-      for (const [label,value] of [['Azioni',quantity.format(p.quantity)],['Ingresso',usd(p.price)],['Stop',usd(p.stop)]]) {
+      const trailing = usesTrail(p.stop_kind);
+      const stats = [['Azioni',count(p.quantity)],['Ingresso',usd(p.price)],
+        [trailing ? 'Stop dinamico' : 'Stop',usd(p.stop)]];
+      if (trailing && Number.isFinite(p.peak)) stats.push(['Massimo',usd(p.peak)]);
+      for (const [label,value] of stats) {
         const detail = node('span','',label + ' ');
         detail.append(node('b','num',value));
         metrics.append(detail);
@@ -121,6 +138,10 @@
       if (p.thesis) row.append(node('p','brief thin',p.thesis));
       panel.append(row);
     }
+  }
+
+  function liveCoverage(live) {
+    return Number.isFinite(live.expected) ? count(live.fresh) + ' / ' + count(live.expected) : count(live.fresh);
   }
 
   function today() {
@@ -140,7 +161,7 @@
     const nightCount = state.positions.filter(p=>p.overnight).length;
     const change = state.evidence[base?.id]?.net_return_pct;
     const tiles = [
-      ['Portafoglio Base',fmt(base?.equity) + ' USD',Number.isFinite(change) && change !== 0 ? pct(change) + ' dal via' : 'Nessuna variazione dal via','base'],
+      ['Portafoglio Base',usd(base?.equity),Number.isFinite(change) ? pct(change) + ' dal via' : 'Rendimento in attesa','base'],
       ['Prossimo risveglio',next ? (next.status === 'running' ? 'In corso' : moment(next.due)) : 'Nessuno',next ? kinds[next.kind] || next.kind : 'Apri il calendario','wakes'],
     ];
     for (const [label,value,hint,to] of tiles) {
@@ -151,6 +172,17 @@
       quick.append(tile);
     }
     view.append(panel);
+    const live = state.research?.live;
+    if (live) {
+      title(view,'Controllo sul mercato');
+      const summary = card(view,'research-summary');
+      const details = node('div');
+      details.append(node('strong','','Quotazioni recenti · ' + liveCoverage(live)));
+      if (live.reason) details.append(node('p','muted',live.reason));
+      else if (live.day) details.append(node('p','muted',live.day));
+      summary.append(details);
+      jump(summary,'Apri il Lab','lab');
+    }
     const row = node('div','row section-title');
     row.append(node('h2','','Posizioni aperte'));
     if (nightCount) row.append(pill(nightCount + (state.state?.market === 'closed' ? ' overnight' : ' con overnight'), 'amber'));
@@ -215,7 +247,7 @@
     const es = [a,b].map(row=>state.evidence[row.id] || {});
     for (const [label,prop,display,performance] of [
       ['Rendimento','net_return_pct',pct,true], ['Sedute valutate','sessions',String,false],
-      ['Trade chiusi','closed',String,false], ['Calo dal picco','drawdown_pct',v=>pct(-v),false],
+      ['Trade chiusi','closed',String,false], ['Calo dal picco','drawdown_pct',drawdownPct,false],
     ]) {
       const row = node('tr'), th = node('th','',label);
       th.scope = 'row'; row.append(th);
@@ -229,9 +261,118 @@
     box.append(table);
   }
 
+  function evidenceTable(parent, label, rows) {
+    const table = node('table','evidence-table'), head = node('thead'), headings = node('tr');
+    table.setAttribute('aria-label',label);
+    for (const label of ['Portafoglio','Netto','Calo max','Chiusure','Sedute']) {
+      const cell = node('th','',label);
+      cell.scope = 'col';
+      headings.append(cell);
+    }
+    head.append(headings);
+    const body = node('tbody');
+    for (const entry of rows) {
+      const row = node('tr'), name = node('th','',entry.label || bookLabel(entry.id));
+      name.scope = 'row';
+      row.append(name,node('td','change ' + tint(entry.net),pct(entry.net)),
+        node('td','',drawdownPct(entry.drawdown)),node('td','',count(entry.closed)),node('td','',count(entry.sessions)));
+      body.append(row);
+    }
+    table.append(head,body);
+    parent.append(table);
+  }
+
+  function researchMetrics(parent, values) {
+    const stats = node('dl','research-metrics');
+    for (const [label,value] of values) {
+      const item = node('div');
+      item.append(node('dt','muted',label),node('dd','num',value));
+      stats.append(item);
+    }
+    parent.append(stats);
+  }
+
+  function researchEvidence(parent, research) {
+    const {live, archive, replay, replay_quotes: quoteReplay, judge, agents} = research;
+    if (!live && !archive && !replay && !judge && !agents?.length) return;
+    title(parent,'Dati e verifica');
+    const grid = node('div','research-grid');
+    parent.append(grid);
+    if (live) {
+      const item = card(grid,'research-card');
+      item.append(node('h2','','Controllo sul mercato'),node('p','muted',live.day));
+      researchMetrics(item,[['Quotazioni recenti',liveCoverage(live)],['Controlli',count(live.ticks)],
+        ['Segnali',count(live.signals)],['Blocchi',count(live.blocked)]]);
+      if (live.reason) item.append(node('p','brief thin',live.reason));
+    }
+    if (archive?.feed) {
+      const item = card(grid,'research-card');
+      const details = [daySpan(archive.first_day,archive.last_day),feedLabel(archive.feed)].filter(Boolean);
+      item.append(node('h2','','Archivio di mercato'),node('p','muted',details.join(' · ')));
+      researchMetrics(item,[['Barre al minuto',count(archive.bars)],['Barre giornaliere',count(archive.daily_bars)],['Quotazioni',count(archive.quotes)]]);
+    }
+    for (const [label, report] of [['Replay storico',replay],['Verifica bid/ask',quoteReplay]]) {
+      if (!report?.status || (report === quoteReplay && replay?.mode === 'archived_quotes')) continue;
+      const item = card(grid,'research-card research-wide');
+      const details = [daySpan(report.from,report.to),feedLabel(report.feed),replayModes[report.mode] || report.mode].filter(Boolean);
+      const head = node('div','card-top');
+      head.append(node('h2','',label),pill(replayStatuses[report.status] || report.status,'blue'));
+      item.append(head,node('p','muted',details.join(' · ')));
+      if (report.books?.length) evidenceTable(item,'Risultati del replay',report.books.map(book => ({...book,net:book.net_pct ?? book.net})));
+      else item.append(node('p','muted thin','Risultati in attesa.'));
+    }
+    if (judge) {
+      const item = card(grid,'research-card research-wide');
+      item.append(node('h2','','Valutazione per il Base'));
+      for (const entry of judge.books || []) {
+        const row = node('div','thin research-entry'), head = node('div','card-top');
+        head.append(node('h3','',entry.label || bookLabel(entry.id)));
+        if (typeof entry.eligible === 'boolean') head.append(pill(entry.eligible ? 'Idoneo' : 'Requisiti mancanti',entry.eligible ? 'blue' : 'amber'));
+        row.append(head);
+        researchMetrics(row,[['Netto',pct(entry.net)],['Calo max',drawdownPct(entry.drawdown)],['Sedute',count(entry.sessions)],
+          ['Chiusure',count(entry.closed)],['Risultato chiuso',usd(entry.pnl)]]);
+        if (entry.reason) row.append(node('p','muted',entry.reason));
+        if (entry.benchmark) {
+          const benchmark = entry.benchmark;
+          const match = node('div','research-benchmark');
+          match.append(node('h4','','Benchmark SPY'));
+          researchMetrics(match,[['Chiusure abbinate',count(benchmark.closed)],['Strategia',usd(benchmark.pnl)],
+            ['SPY',usd(benchmark.spy_pnl)],['Differenza',usd(benchmark.edge)]]);
+          row.append(match);
+        }
+        item.append(row);
+      }
+      if (!judge.books?.length) item.append(node('p','muted thin','Valutazioni in attesa.'));
+      if (judge.pairs?.length) {
+        const paired = node('div','thin research-entry');
+        paired.append(node('h3','','Confronti sulle stesse sedute'));
+        for (const pair of judge.pairs) {
+          const row = node('div','research-pair');
+          const delta = Number.isFinite(pair.delta) ? (pair.delta > 0 ? '+' : '') + fmt(pair.delta) + ' p.p.' : 'Campione insufficiente';
+          row.append(node('h4','',pair.label),node('p','muted',bookLabel(pair.right) + ' − ' + bookLabel(pair.left)));
+          researchMetrics(row,[['Sedute in comune',count(pair.sessions)],['Differenza di rendimento',delta]]);
+          paired.append(row);
+        }
+        item.append(paired);
+      }
+    }
+    if (agents?.length) {
+      const item = card(grid,'research-card research-wide');
+      item.append(node('h2','','Agenti di ricerca'));
+      for (const agent of agents) {
+        const row = node('div','thin card-top'), info = node('div');
+        const details = [agentKinds[agent.kind] || agent.kind,agent.version ? 'Versione ' + agent.version : ''].filter(Boolean);
+        info.append(node('h3','',agent.name),node('p','muted',details.join(' · ')));
+        row.append(info);
+        if (agent.active !== undefined) row.append(pill(isInactive(agent) ? 'Inattivo' : 'Attivo'));
+        item.append(row);
+      }
+    }
+  }
+
   function lab() {
-    const active = state.books.filter(b => b.id !== 'base' && b.active !== 0 && b.active !== false);
-    const closed = state.books.filter(b => b.id !== 'base' && (b.active === 0 || b.active === false));
+    const active = state.books.filter(b => b.id !== 'base' && !isInactive(b));
+    const closed = state.books.filter(b => b.id !== 'base' && isInactive(b));
     const day = active.find(b=>b.id==='lab_day'), overnight = active.find(b=>b.id==='lab_overnight');
     const wrapper = node('div','lab-grid');
     view.append(wrapper);
@@ -243,14 +384,24 @@
       const body = disclosure(dest,'book-'+b.id,b.label,
         usd(b.equity) + ' · ' + (b.positions === 1 ? '1 posizione' : b.positions + ' posizioni'),
         node('span','change ' + tint(e.net_return_pct),pct(e.net_return_pct)));
-      body.append(node('p','muted','Liquidità ' + usd(b.cash) + ' · calo dal picco ' +
-        (Number.isFinite(e.drawdown_pct) ? pct(-e.drawdown_pct) : '—')));
+      body.append(node('p','muted','Liquidità ' + usd(b.cash) + ' · calo dal picco ' + drawdownPct(e.drawdown_pct)));
+      if (usesTrail(b.stop_kind)) body.append(node('p','muted','Le posizioni usano uno stop dinamico.'));
       const holdings = state.positions.filter(p=>p.book === b.id);
       if (holdings.length) { title(body,'Posizioni'); positions(body,holdings); }
       title(body,'Ultime operazioni');
       tradeList(body,state.fills.filter(f=>f.book === b.id));
     };
     for (const b of active) append(list,b);
+    if (active.length) {
+      const portfolio = card(view,'compare portfolio-comparison');
+      portfolio.append(node('h2','','Confronto portafogli'),node('p','muted','Paper trading dall’avvio, al netto dei costi della simulazione.'));
+      evidenceTable(portfolio,'Portafogli del Lab',active.map(book => {
+        const evidence = state.evidence[book.id] || {};
+        return {label:book.label, id:book.id, net:evidence.net_return_pct, drawdown:evidence.drawdown_pct,
+          closed:evidence.closed,sessions:evidence.sessions};
+      }));
+    }
+    if (state.research) researchEvidence(view,state.research);
     if (closed.length) {
       title(view,'Archivio esperimenti');
       const older = node('div','stack');

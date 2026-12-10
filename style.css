@@ -1,14 +1,14 @@
 :root {
   color-scheme: dark;
   --bg: #10141c;
-  --surface: #181e28;
-  --deep: #111720;
-  --line: #303b4b;
-  --text: #f3f5f9;
-  --muted: #a9b5c6;
+  --surface: #17222c;
+  --deep: #101a22;
+  --line: #2d3e4b;
+  --text: #edf4f9;
+  --muted: #a5b6c4;
   --accent: #a5baff;
-  --green: #81e3b2;
-  --red: #ffa9ac;
+  --green: #94e6cf;
+  --red: #ffa59a;
   --amber: #f5cd85;
   font: 16px/1.48 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
 }
@@ -21,7 +21,7 @@ button:focus-visible, a:focus-visible, summary:focus-visible { outline: 2px soli
 a { color: var(--accent); text-underline-offset: .18em }
 [hidden] { display: none !important }
 p, h1, h2, h3 { margin: 0 }
-.shell { max-width: 900px; margin: auto }
+.shell { max-width: 1072px; margin: auto }
 .top {
   display: flex; align-items: center; justify-content: space-between; gap: .55rem;
   padding: calc(.55rem + env(safe-area-inset-top)) 1rem .55rem;
@@ -46,24 +46,23 @@ p, h1, h2, h3 { margin: 0 }
 main { padding: 0 1rem calc(90px + env(safe-area-inset-bottom)) }
 .page-head { padding: 1.3rem 0 1rem }
 .eyebrow { color: var(--accent); font-size: .69rem; font-weight: 760; letter-spacing: .14em; text-transform: uppercase; margin-bottom: .26rem }
-h1 { font-size: clamp(2.2rem, 8vw, 3.25rem); letter-spacing: -.06em; line-height: 1; margin-bottom: .45rem; font-weight: 770 }
+h1 { font-size: clamp(1.7rem, 6vw, 2.45rem); letter-spacing: -.045em; line-height: 1; margin-bottom: .35rem; font-weight: 770 }
 h1[tabindex="-1"]:focus { outline: none }
 h2 { font-size: 1.24rem; letter-spacing: -.03em; line-height: 1.24 }
 h3 { font-size: .99rem; font-weight: 740; letter-spacing: -.015em }
 .subtitle, .muted, .meta { color: var(--muted); font-size: .83rem }
 .card { min-width: 0; border-radius: 15px; border: 1px solid var(--line); background: var(--surface); padding: 1rem }
 .stack { display: grid; gap: .75rem }
-.home-grid, .lab-grid { display: grid; gap: .75rem }
+.home-grid, .lab-grid, .portfolio-grid, .candidate-grid { display: grid; gap: .75rem; align-items: start }
+.portfolio-grid, .home-grid { margin-top: .75rem }
 .section-title { margin: 1.2rem 0 .55rem }
-.hero { background: radial-gradient(ellipse at 95% -35%, #374267 0%, transparent 63%), #1a2233; border-color: #3b4966 }
 .row, .card-top { display: flex; justify-content: space-between; align-items: center; gap: .55rem }
 .card-top { flex-wrap: wrap }
-.hero h2 { margin: .55rem 0 .48rem }
+.daily-brief h2 { margin: .55rem 0 .48rem }
 .brief { color: #e4e9f4; font-size: .94rem; overflow-wrap: anywhere; white-space: pre-line }
 .eyebrow-tag { color: var(--accent); font-size: .68rem; font-weight: 760; letter-spacing: .08em; text-transform: uppercase }
 .jump { min-height: 44px; padding: .3rem 0; background: transparent; border: 0; text-align: left; color: var(--accent); font-weight: 630; font-size: .85rem }
 .jump:hover { text-decoration: underline }
-.two { display: grid; grid-template-columns: minmax(0,1.05fr) minmax(0,1fr); gap: .65rem }
 .quick { display: block; min-width: 0; width: 100%; text-align: left; padding: .76rem; background: var(--surface) }
 .quick:hover { border-color: #6d82bf }
 .quick-label { display: flex; justify-content: space-between; align-items: center; gap: .2rem; color: var(--muted); font-size: .73rem }
@@ -76,6 +75,7 @@ h3 { font-size: .99rem; font-weight: 740; letter-spacing: -.015em }
 .pill.amber { color: var(--amber); border-color: #735b36; background: #33291c }
 .pill.blue { color: #c3d0ff; border-color: #4a5b89; background: #263145 }
 .pill.red { color: var(--red); border-color: #75454a }
+.pill.mint { color: var(--green); border-color: #396459; background: #203c37 }
 .change { font-weight: 690 }
 .positive { color: var(--green) }
 .negative { color: var(--red) }
@@ -83,6 +83,47 @@ h3 { font-size: .99rem; font-weight: 740; letter-spacing: -.015em }
 .book-amount { font-size: clamp(2rem, 9.5vw, 3.15rem); font-weight: 780; letter-spacing: -.055em; line-height: 1.1; margin: .52rem 0 .35rem }
 .book-amount .coin { font-size: .32em; color: var(--muted); letter-spacing: .07em; margin-left: .35rem }
 .book-extra { display: flex; justify-content: space-between; gap: .55rem; flex-wrap: wrap }
+.book-hero h2 { font-size: clamp(1.12rem, 4vw, 1.42rem) }
+.book-hero .pill, .lab-book .card-top .pill { white-space: normal }
+.chart-range { display: flex; flex-wrap: wrap; gap: .4rem; margin: .8rem 0 .45rem }
+.range-button { min-width: 44px; min-height: 44px; border: 1px solid var(--line); border-radius: 8px; background: transparent; padding: .35rem .7rem; font-size: .81rem }
+.range-button[aria-pressed="true"] { border-color: #428473; color: var(--green); background: #173932; font-weight: 690 }
+.chart-figure { margin: 0 }
+.chart-empty { display: grid; place-items: center; min-height: 64px; padding: .6rem; text-align: center; font-size: .88rem; color: var(--muted); border: 1px dashed var(--line); border-radius: 7px }
+.equity-plot { display: block; width: 100%; height: clamp(126px, 27vw, 174px); color: var(--green) }
+.equity-plot.lab-line { color: #ffb58f }
+.plot-grid { stroke: var(--line) }
+.plot-area { fill: currentColor; fill-opacity: .075 }
+.plot-line { fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linejoin: round; stroke-linecap: round }
+.plot-caption { display: flex; justify-content: space-between; gap: .45rem }
+.plot-caption time:last-child { text-align: right }
+.desk-network { margin-top: .5rem; font-size: .78rem }
+.desk-network.connection-lag { color: var(--amber) }
+.instrument, .book-person, .candidate-step { border-top: 1px solid var(--line); margin-top: .65rem; padding-top: .65rem }
+.holdings > h2, .book-people > h2 { margin-bottom: .42rem }
+.position-summary { display: flex; align-items: center; justify-content: space-between; gap: .5rem; min-height: 44px }
+.instrument-identity { display: flex; align-items: center; gap: .55rem; min-width: 0; flex: 1 }
+.instrument-name { min-width: 0; overflow-wrap: anywhere }
+.instrument-name .muted, .position-result .muted { display: block }
+.position-result { text-align: right; flex: 0 0 auto; align-self: center }
+.ticker { width: 38px; height: 38px; display: grid; place-items: center; flex: 0 0 38px; border-radius: 9px; font-size: .82rem; font-weight: 760; background: #243a49; color: #e0edf5 }
+.ticker.aapl { background: #e8ebee; color: #19222a }
+.ticker.nvda { background: #254436; color: #a6e690 }
+.ticker.msft { background: #213b54; color: #a4d5ff }
+.ticker img { width: 25px; height: 25px; object-fit: contain }
+.closing-note { margin: .3rem 0 0 2.9rem }
+summary.position-summary:focus-visible { outline-offset: 1px }
+.book-person > p { margin-top: .23rem }
+.person-identity { display: flex; align-items: baseline; gap: .4rem; flex-wrap: wrap }
+.lab-card-summary { display: grid; justify-items: end; gap: .2rem; white-space: nowrap }
+.equity-sparkline { width: clamp(63px, 20vw, 108px); text-align: right }
+.equity-sparkline .equity-plot { height: 27px }
+.equity-sparkline .plot-line { stroke-width: 1.8 }
+.equity-sparkline .muted { white-space: normal; font-size: .73rem }
+.book-details { margin-top: .75rem }
+.book-details .card { background: var(--deep) }
+.candidate-grid { grid-template-columns: repeat(auto-fit,minmax(min(100%,260px),1fr)) }
+.candidate-step > p { margin-top: .2rem }
 .thin { border-top: 1px solid var(--line); margin-top: .68rem; padding-top: .62rem }
 .compare { padding: .9rem .8rem }
 .compare h2 { margin: .28rem 0 .4rem }
@@ -133,7 +174,7 @@ details[open] > summary .chevron { transform: rotate(90deg) }
 .cancel { min-height: 44px; min-width: 64px; background: #232d3e; border: 1px solid #43516c; border-radius: 8px; padding: .42rem .65rem; font-size: .79rem }
 .wake-feedback { margin-top: .35rem; color: var(--muted); font-size: .78rem }
 .tabs {
-  position: fixed; z-index: 3; bottom: 0; left: 0; right: 0; max-width: 900px; margin: auto;
+  position: fixed; z-index: 3; bottom: 0; left: 0; right: 0; max-width: 1072px; margin: auto;
   display: grid; grid-template-columns: repeat(4, minmax(0,1fr)); gap: .26rem;
   padding: .34rem .6rem calc(.38rem + env(safe-area-inset-bottom)); background: #151a24; border-top: 1px solid var(--line);
 }
@@ -147,9 +188,8 @@ details[open] > summary .chevron { transform: rotate(90deg) }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap }
 @media (min-width: 620px) {
   .top, main { padding-left: 1.6rem; padding-right: 1.6rem }
-  .home-grid { display: grid; grid-template-columns: minmax(0,1.35fr) minmax(0,1fr); gap: .85rem; align-items: start }
-  .home-grid .two { grid-template-columns: 1fr }
-  .lab-grid { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap: .8rem; align-items: start }
+  .home-grid, .lab-grid, .portfolio-grid { grid-template-columns: minmax(0,1.25fr) minmax(0,1fr); gap: .85rem }
+  .lab-grid:has(> :only-child) { grid-template-columns: minmax(0,1fr) }
   .research-grid { grid-template-columns: repeat(2, minmax(0,1fr)) }
   .research-wide { grid-column: 1 / -1 }
   .quick-value { font-size: 1.42rem }

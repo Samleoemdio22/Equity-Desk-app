@@ -123,3 +123,6 @@ dialog[open]::backdrop{animation:vedi .25s}
 }
 @media (prefers-reduced-motion:reduce){.onda{display:none}}
 @media (max-width:350px){.mini{display:none}.top .big{font-size:42px}}
+.fra{font-size:38px;line-height:44px;font-weight:600;letter-spacing:-.03em;font-variant-numeric:tabular-nums;color:var(--amber)}
+.card.rows>.sotto{padding:0 18px 4px}
+.h [data-visto]{white-space:nowrap}

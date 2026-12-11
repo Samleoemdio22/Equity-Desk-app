@@ -12,6 +12,7 @@ async function arriva(b) {
     const s = JSON.parse(await new Response(new Blob([chiaro]).stream().pipeThrough(new DecompressionStream('gzip'))).text());
     if (s.v !== 3 || !s.paper || !(s.relay_at <= Date.now() / 1000 + 90) || s.relay_at < ultimo) return;
     ultimo = s.relay_at; Desk.ricevi(s);
+    try { localStorage.setItem('desk', JSON.stringify({ canale, s })); } catch {}  // la prossima volta l'app si apre subito, e intanto si aggiorna
   } catch {}
 }
 async function comando(azione, nome) {
@@ -27,6 +28,7 @@ async function parti() {
   aes = await crypto.subtle.importKey('raw', d64(k), 'AES-GCM', false, ['encrypt', 'decrypt']);
   const h = new Uint8Array(await crypto.subtle.digest('SHA-256', enc.encode(t + ':mqtt')));
   canale = 'ed/' + Array.from(h.slice(0, 16), (x) => x.toString(16).padStart(2, '0')).join('');
+  try { const x = JSON.parse(localStorage.getItem('desk')); if (x?.canale === canale && x.s.v === 3 && x.s.mercato) Desk.ricevi(x.s, true); } catch {}
   client = mqtt.connect('wss://public.cloud.shiftr.io:443/', { username: 'public', password: 'public', reconnectPeriod: 5000, connectTimeout: 10000 });
   client.on('connect', () => { client.subscribe(canale + '/stato', { qos: 1 }); Desk.comandi(tg?.initData ? comando : null); });
   client.on('message', (n, b) => arriva(b));

@@ -124,7 +124,7 @@ ${v.length > 7 ? `<div class="seg">${['Dall’inizio', 'Mese', 'Settimana'].map(
 ${b.partito ? stats([['Calo massimo', giu(b.calo)], ['Chiuse bene', b.quante_chiuse ? `${b.bene} su ${b.quante_chiuse}` : '–'], ['Sull’S&amp;P 500', eur(b.fondo, 0)]]) : ''}`)}
 ${card(`${h2('Strategie al lavoro')}${base().map((x) => riga(x.nome, x.id, x.genere, stato(x), guad(x))).join('') || vuoto('Nessuna ancora.')}`, 'rows')}
 ${b.partito ? portafoglio(b.titoli, b.fondo) : ''}${operazioni(b)}
-${S.scalable ? card(`<h2>Prezzi di Scalable</h2>${vuoto(D(S.scalable) > new Date() ? `Accesso valido fino a ${giorno(S.scalable)}, ore ${ore(S.scalable)}.` : 'L’accesso è scaduto: va rinnovato.')}`) : ''}`;
+${S.scalable || S.scalable_bot ? card(`<h2>Prezzi di Scalable</h2>${vuoto(S.scalable && D(S.scalable) > new Date() ? `Accesso valido fino a ${giorno(S.scalable)}, ore ${ore(S.scalable)}.` : 'L’accesso è scaduto: va rinnovato.')}${/^\w{5,32}$/.test(S.scalable_bot ?? '') ? `<a class="btn" data-tg href="https://t.me/${S.scalable_bot}?start=rinnova">Rinnova l’accesso</a>` : ''}`) : ''}`;
   },
   lab() {
     const nel = base().map((x) => x.nome);
@@ -225,6 +225,8 @@ function quando() {
   o.textContent = min >= 5 ? `Fermo da ${min < 90 ? min + ' minuti' : Math.round(min / 60) + ' ore'}` : S.aperta ? 'Borsa aperta' : 'Borsa chiusa';
 }
 document.addEventListener('click', async (e) => {
+  const a = e.target.closest('a[data-tg]');
+  if (a && tg?.initData) { e.preventDefault(); tg.openTelegramLink(a.href); return; }
   const b = e.target.closest('button');
   if (!b) { if (e.target.id === 'sheet') $('#sheet').close(); return; }
   const d = b.dataset;

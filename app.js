@@ -1,949 +1,253 @@
 (() => {
-  const tg = window.Telegram?.WebApp;
-  const view = document.getElementById('view');
-  const market = document.getElementById('market-state');
-  const nav = document.querySelector('.tabs');
-  const feedback = document.getElementById('feedback');
-  const pages = [['today','⌂','Oggi'], ['base','▤','Base'], ['lab','⊞','Lab'], ['diary','≡','Diario']];
-  const numbers = new Intl.NumberFormat('it-IT', {minimumFractionDigits:2, maximumFractionDigits:2});
-  const euros = new Intl.NumberFormat('it-IT', {style:'currency',currency:'EUR'});
-  const quantity = new Intl.NumberFormat('it-IT', {maximumFractionDigits:4});
-  const percent = new Intl.NumberFormat('it-IT', {style:'percent', minimumFractionDigits:2, maximumFractionDigits:2, signDisplay:'exceptZero'});
-  const clock = new Intl.DateTimeFormat('it-IT', {timeZone:'Europe/Rome',hour:'2-digit',minute:'2-digit'});
-  const date = new Intl.DateTimeFormat('it-IT', {timeZone:'Europe/Rome',day:'numeric',month:'short'});
-  const fullDay = new Intl.DateTimeFormat('it-IT', {timeZone:'Europe/Rome',weekday:'long',day:'numeric',month:'long'});
-  const dayKey = new Intl.DateTimeFormat('en-CA', {timeZone:'Europe/Rome',year:'numeric',month:'2-digit',day:'2-digit'});
-  const phases = {waiting_alpaca:'Attesa Alpaca',holiday:'Mercato chiuso',closed:'Mercato chiuso',open:'Mercato aperto',
-    no_fresh_quotes:'Prezzi in attesa',data_error:'Dati sospesi'};
-  const wakeLabels = {pending:'Programmato',awaiting_price:'In attesa del prezzo',running:'In corso',done:'Fatto',
-    cancelled:'Annullato',failed:'Errore',expired:'Scaduto'};
-  const kinds = {brief:'Brief del mattino',preopen:'Prima dell’apertura',open_review:'Dopo l’apertura',
-    preclose:'Prima della chiusura',close_review:'Bilancio di chiusura',followup:'Riesame'};
-  const replayStatuses = {completed:'Completato',complete:'Completato',done:'Completato',ready:'Completato',
-    running:'In corso',pending:'In attesa',unavailable:'Dati insufficienti',failed:'Errore',error:'Errore'};
-  const replayModes = {bars:'Barre storiche',minute_bars:'Barre al minuto',quotes:'Quotazioni storiche',
-    archived_quotes:'Quotazioni archiviate',candle_proxy:'Prezzi stimati da barre',
-    'quote-backed':'Quotazioni archiviate',quote_backed:'Quotazioni archiviate'};
-  const agentKinds = {news:'Notizie',market:'Mercato',technical:'Analisi tecnica',risk:'Rischio',
-    counter:'Controanalisi',critic:'Controanalisi',judge:'Selezione strategie'};
-  const instrumentNames = {AAPL:'Apple',AMD:'AMD',AMZN:'Amazon',AVGO:'Broadcom',GOOG:'Alphabet',
-    GOOGL:'Alphabet',META:'Meta',MSFT:'Microsoft',NVDA:'NVIDIA',SPY:'SPDR S&P 500',TSLA:'Tesla'};
-  const periods = [['today','Oggi',0],['week','1S',7],['month','1M',30],['all','Tutto',Infinity]];
-  const progress = {
-    passed:['Verificato','mint'], verified:['Verificato','mint'], completed:['Completato','mint'],
-    complete:['Completato','mint'], done:['Completato','mint'], ready:['Completato','mint'],
-    eligible:['Idoneo','mint'], approved:['Approvato','mint'], promoted:['Nel Base','mint'],
-    running:['In corso','blue'], active:['Attivo','mint'], observing:['In osservazione','blue'],
-    pending:['In attesa','amber'], waiting:['In attesa','amber'], queued:['In coda','amber'],
-    unavailable:['Dati insufficienti','amber'], insufficient:['Dati insufficienti','amber'],
-    blocked:['Bloccato','amber'], paused:['In pausa','amber'], idle:['In attesa','amber'],
-    failed:['Non superato','red'], rejected:['Respinto','red'], error:['Errore','red'],
-    archived:['Archiviata','amber'], tests_failed:['Test non superati','red'], replay_failed:['Replay non superato','red'],
-  };
-  let state, fallback = false, screen = 'today', cancelWake;
-  const expanded = new Map(), pending = new Map(), selectedPeriod = new Map();
-  const now = () => Math.floor(Date.now()/1000);
-  const fmt = value => Number.isFinite(value) ? numbers.format(value) : '—';
-  const usd = value => Number.isFinite(value) ? fmt(value) + ' USD' : '—';
-  const signedUsd = value => Number.isFinite(value) && value > 0 ? '+' + usd(value) : usd(value);
-  const pct = value => Number.isFinite(value) ? percent.format(value/100) : '—';
-  const count = value => Number.isFinite(value) ? quantity.format(value) : '—';
-  const sharePct = value => count(value) + '%';
-  const drawdownPct = value => Number.isFinite(value) ? pct(-Math.abs(value)) : '—';
-  const tint = value => value > 0 ? 'positive' : value < 0 ? 'negative' : 'neutral';
-  const isInactive = entry => entry.active === 0 || entry.active === false;
-  const usesTrail = value => value === 'trailing' || value === 'dynamic';
-  const feedLabel = name => typeof name === 'string' ? name.toUpperCase() : '';
-  const daySpan = (first, last) => first && last && first !== last ? first + ' → ' + last : first || last;
-  const when = ts => Number.isFinite(ts) && ts > 0 ? date.format(ts*1000) + ' · ' + clock.format(ts*1000) : '—';
-  const moment = ts => {
-    if (!ts) return '—';
-    const same = n => dayKey.format(ts*1000) === dayKey.format(n*1000);
-    if (same(now())) return 'Oggi · ' + clock.format(ts*1000);
-    if (same(now()+86400)) return 'Domani · ' + clock.format(ts*1000);
-    return when(ts);
-  };
-  const draft = (s, limit) => {
-    const clean = String(s || '').trim();
-    return clean.length <= limit ? clean : clean.slice(0,limit).replace(/\s+\S*$/,'') + '…';
-  };
-  const reportBody = row => {
-    try { return JSON.parse(row?.body || '{}') || {}; } catch { return {}; }
-  };
+'use strict';
+const $ = (q) => document.querySelector(q), tg = window.Telegram?.WebApp;
+let S = null, tab = 'base', page = null, span = 0, manda = null, sicuro = null, mano = [];
+const serie = new Map(), attesa = {};
 
-  function node(tag, cls, content) {
-    const item = document.createElement(tag);
-    if (cls) item.className = cls;
-    if (content !== undefined && content !== null) item.textContent = content;
-    return item;
-  }
-  function button(label, cls, action) {
-    const item = node('button',cls,label);
-    item.type = 'button'; item.onclick = action; return item;
-  }
-  function title(parent, label) { parent.append(node('h2','section-title',label)); }
-  function card(parent, cls = '') {
-    const item = node('section','card ' + cls);
-    parent.append(item);
-    return item;
-  }
-  function pill(text, tone = '') { return node('span','pill ' + tone,text); }
-  function empty(parent, label, description) {
-    const item = card(parent,'empty');
-    item.append(node('strong','',label),node('p','',description));
-  }
-  function jump(parent, label, to) {
-    parent.append(button(label + ' →','jump',() => show(to)));
-  }
-  function page(titleText, kicker, description) {
-    const section = node('section','page-head'), h = node('h1','',titleText);
-    h.tabIndex = -1;
-    if (kicker) section.append(node('p','eyebrow',kicker));
-    section.append(h);
-    if (description) section.append(node('p','subtitle',description));
-    view.append(section);
-  }
-  function disclosure(parent, key, heading, subtitle, right, initial = false) {
-    const item = node('details','card');
-    const summary = node('summary','disclosure');
-    const label = node('div');
-    label.append(node('h3','',heading));
-    if (subtitle) label.append(node('p','muted',subtitle));
-    const end = node('div','row');
-    if (right) end.append(right);
-    const arrow = node('span','chevron','›');
-    arrow.setAttribute('aria-hidden','true');
-    end.append(arrow);
-    summary.append(label,end);
-    const body = node('div','detail-body');
-    item.open = expanded.get(key) ?? initial;
-    summary.addEventListener('click',() => expanded.set(key,!item.open));
-    item.append(summary,body);
-    parent.append(item);
-    return body;
-  }
+// ---- testo e numeri
+const esc = (x) => String(x ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const num = (n, d = 2) => Math.abs(n).toLocaleString('de-DE', { minimumFractionDigits: d, maximumFractionDigits: d });
+const zero = (n, d) => Number(Math.abs(n).toFixed(d)) === 0;
+const eur = (n, d = 2) => (n < 0 && !zero(n, d) ? '−' : '') + num(n, d) + ' €';
+const seur = (n, d = 2) => (zero(n, d) ? '' : n < 0 ? '−' : '+') + num(n, d) + ' €';
+const pct = (n, d = 1) => (zero(n, d) ? '' : n < 0 ? '−' : '+') + num(n, d) + '%';
+const col = (n) => (n == null || Math.abs(n) < .005 ? 'sub' : n < 0 ? 'neg' : 'pos');
+const giu = (n) => (n < -.05 ? '−' : '') + num(n, 1) + '%';
+const MESI = 'gen feb mar apr mag giu lug ago set ott nov dic'.split(' '), MESI2 = 'gennaio febbraio marzo aprile maggio giugno luglio agosto settembre ottobre novembre dicembre'.split(' ');
+const SETT = 'domenica lunedì martedì mercoledì giovedì venerdì sabato'.split(' ');
+const D = (g) => new Date(g.length > 10 ? g : g + 'T12:00:00');
+const gg = (g) => g === 'inizio' ? 'Inizio' : g === 'adesso' ? 'Adesso' : `${D(g).getDate()} ${MESI[D(g).getMonth()]}`;
+const giorno = (g) => `${SETT[D(g).getDay()]} ${D(g).getDate()} ${MESI2[D(g).getMonth()]}`;
+const ore = (q) => D(q).toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Rome' });
+const oggi = (q) => D(q).toDateString() === new Date().toDateString();
+const maius = (t) => t ? t[0].toUpperCase() + t.slice(1) : '';
 
-  function svgNode(tag, attrs) {
-    const item = document.createElementNS('http://www.w3.org/2000/svg',tag);
-    for (const [name,value] of Object.entries(attrs)) item.setAttribute(name,value);
-    return item;
-  }
+// ---- pezzi
+const P = { base: 'M3 17l5-6 4 3 8-9M15 5h5v5', lab: 'M9 3h6M10 3v6l-5 9a2 2 0 0 0 2 3h10a2 2 0 0 0 2-3l-5-9V3M8 15h8', squadra: 'M9 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zM2.5 20c.5-4 3-6 6.5-6s6 2 6.5 6M16 4.5a3.5 3.5 0 0 1 0 6.5M18 14.5c2 .8 3.2 2.7 3.5 5.500', diario: 'M5 4h12a2 2 0 0 1 2 2v14H7a2 2 0 0 1-2-2zM5 18a2 2 0 0 1 2-2h12M9 8h6' };
+const svg = (d, s = 24, w = 1.8) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${d}"/></svg>`;
+const chev = `<span class="sub" style="flex:none;display:flex">${svg('M9 5l7 7-7 7', 18, 2.4)}</span>`;
+const card = (x, c = '') => `<section class="card ${c}">${x}</section>`;
+const h2 = (t, r = '') => `<div class="h"><h2>${t}</h2><span class="n">${r}</span></div>`;
+const tag = (k) => `<span class="tag ${k === 'AI' ? 'ai' : ''}">${k}</span>`;
+const kv = (l, r, c = '') => `<div class="kv"><span>${l}</span><b class="${c}">${r}</b></div>`;
+const SCURI = new Set('AMZN ANET APP BA CAT CEG DIS HIMS IBM MRVL NKE RGTI UBER V'.split(' '));  // loghi bianchi: vogliono il fondo scuro
+const logo = (s, l = '') => `<span class="logo ${l} ${SCURI.has(s) ? 'd' : ''}" data-s="${esc(s)}"><img src="logos/${esc(s)}.png" alt=""></span>`;
+const top = (t, p = '') => `<div class="top"><h1>${t}</h1>${p ? `<p>${p}</p>` : ''}</div>`;
+const stats = (a) => `<div class="stats">${a.map(([l, v]) => `<span>${l}<b>${v}</b></span>`).join('')}</div>`;
+const vuoto = (t) => `<p class="vuoto">${t}</p>`;
+const fine = (x) => x.serie.at(-1), avanti = (x) => fine(x)[1] - fine(x)[2];
+const base = () => S.base.strategie, tutte = () => [...S.base.strategie, ...S.lab];
+const pausa = (x) => x.vuole_salita && !S.mercato_sale;
+const contro = (x) => { const a = avanti(x); return `<h2>${a < 0 ? 'Indietro' : 'Avanti'} di ${eur(Math.abs(a))} ${a < 0 ? 'rispetto al' : 'sul'} mercato</h2>`; };
 
-  function equitySeries(bookId) {
-    const records = state.v2?.series?.[bookId];
-    if (!Array.isArray(records)) return [];
-    const byTime = new Map();
-    for (const row of records) {
-      if (Number.isFinite(row?.at) && row.at > 0 && Number.isFinite(row.equity)) byTime.set(row.at,row);
-    }
-    return [...byTime.values()].sort((a,b) => a.at-b.at);
-  }
+function stato(x) {
+  if (x.stato === 'spenta') return 'Spenta: ha perso troppo rispetto al mercato';
+  if (x.stato === 'fermata') return 'Spenta';
+  if (x.stato === 'guasta') return 'Spenta: la regola è stata modificata';
+  if (!x.partita) return `Parte ${giorno(x.dal)}`;
+  if (pausa(x)) return 'In pausa: non compra quando il mercato scende';
+  return `${x.sedute} ${x.sedute === 1 ? 'seduta' : 'sedute'}, ${x.quante_chiuse} ${x.quante_chiuse === 1 ? 'operazione chiusa' : 'operazioni chiuse'}`;
+}
 
-  function equityPlot(points, book, mini = false) {
-    let low = points[0].equity, high = low;
-    for (const {equity} of points) {
-      low = Math.min(low,equity);
-      high = Math.max(high,equity);
-    }
-    const width = mini ? 120 : 720, height = mini ? 38 : 150, inset = mini ? 3 : 8;
-    const first = points[0], last = points.at(-1), span = high-low;
-    const pad = span ? span*.12 : 1;
-    const coordinates = points.map(({at,equity}) => {
-      const x = inset+(width-2*inset)*(at-first.at)/(last.at-first.at);
-      const y = inset+(height-2*inset)*(high+pad-equity)/(span+2*pad);
-      return x.toFixed(2)+','+y.toFixed(2);
-    }).join(' ');
-    const svg = svgNode('svg',{class:'equity-plot ' + (book.id === 'base' ? 'base-line' : 'lab-line'),
-      viewBox:`0 0 ${width} ${height}`,preserveAspectRatio:'none'});
-    if (mini) svg.setAttribute('aria-hidden','true');
-    else {
-      svg.setAttribute('role','img');
-      svg.setAttribute('aria-label',`${book.label || 'Base'}. Valore da ${usd(first.equity)} a ${usd(last.equity)}. Minimo ${usd(low)}. Massimo ${usd(high)}.`);
-      for (const y of [height*.25,height*.5,height*.75]) {
-        svg.append(svgNode('line',{x1:0,x2:width,y1:y,y2:y,class:'plot-grid'}));
-      }
-      svg.append(svgNode('polygon',{points:`${inset},${height} ${coordinates} ${width-inset},${height}`,class:'plot-area'}));
-    }
-    svg.append(svgNode('polyline',{points:coordinates,class:'plot-line','vector-effect':'non-scaling-stroke'}));
-    return svg;
-  }
-
-  function chart(parent, book, mini = false) {
-    const points = equitySeries(book.id);
-    if (mini) {
-      const preview = node('div','equity-sparkline');
-      if (points.length > 1) preview.append(equityPlot(points,book,true));
-      else preview.append(node('span','muted','Storico in attesa'));
-      parent.append(preview);
-      return;
-    }
-    const range = node('div','chart-range'), figure = node('figure','chart-figure');
-    range.setAttribute('role','group');
-    range.setAttribute('aria-label','Intervallo del grafico');
-    const render = () => {
-      const active = selectedPeriod.get(book.id) || 'month';
-      const days = periods.find(([key]) => key === active)[2];
-      const currentDay = dayKey.format(Date.now());
-      const visible = days === 0 ? points.filter(p => dayKey.format(p.at*1000) === currentDay) :
-        points.filter(p => p.at >= now()-86400*days);
-      for (const control of range.children) control.setAttribute('aria-pressed',String(control.dataset.period === active));
-      figure.replaceChildren();
-      if (visible.length < 2) {
-        const label = visible.length ? 'Una sola rilevazione nel periodo' : 'Nessuna rilevazione nel periodo';
-        figure.append(node('div','chart-empty',label));
-        if (visible.length) figure.append(node('figcaption','muted',when(visible[0].at) + ' · ' + usd(visible[0].equity)));
-        return;
-      }
-      figure.append(equityPlot(visible,book));
-      const from = document.createElement('time'), to = document.createElement('time');
-      from.textContent = when(visible[0].at);
-      to.textContent = when(visible.at(-1).at);
-      const dates = node('figcaption','plot-caption muted');
-      dates.append(from,to);
-      figure.append(dates);
+// ---- grafici: il disegno avviene dopo, quando si conosce la larghezza
+function grafico(id, v, noi, loro, h = 160) {
+  if (v.length < 2) return vuoto('La linea parte dopo la prima seduta di Borsa.');
+  serie.set(id, { v, noi, loro, h });
+  return `<div class="legend" data-legend="${esc(id)}"></div><div class="chart" data-chart="${esc(id)}" style="height:${h + 26}px"></div>`;
+}
+const legenda = ({ noi, loro }) => `<span><i></i>${noi}</span><span><i class="k"></i>${loro}</span>`;
+function passi(lo, hi) {
+  const g = Math.max(hi - lo, Math.abs(hi) * .002, 1) / 4, b = 10 ** Math.floor(Math.log10(g)), s = [1, 2, 5, 10].map((k) => k * b).find((k) => k >= g);
+  return { lo: Math.floor(lo / s) * s, hi: Math.ceil(hi / s) * s, s };
+}
+function disegna() {
+  document.querySelectorAll('[data-chart]').forEach((el) => {
+    const c = serie.get(el.dataset.chart), leg = document.querySelector(`[data-legend="${CSS.escape(el.dataset.chart)}"]`);
+    leg.innerHTML = legenda(c);
+    const W = el.clientWidth, w = W - 52, { v, h } = c, tutti = v.flatMap((x) => [x[1], x[2]]), a = passi(Math.min(...tutti), Math.max(...tutti));
+    const X = (i) => i / (v.length - 1) * w, Y = (n) => h - (n - a.lo) / (a.hi - a.lo || 1) * h;
+    const linea = (k) => v.map((x, i) => `${i ? 'L' : 'M'}${X(i).toFixed(1)} ${Y(x[k]).toFixed(1)}`).join('');
+    const tacche = []; for (let n = a.lo; n <= a.hi + a.s / 2; n += a.s) tacche.push(n);
+    const mez = Math.floor((v.length - 1) / 2);
+    el.innerHTML = `<svg width="${W}" height="${h + 26}" role="img" aria-label="${c.noi}: ${eur(v.at(-1)[1], 0)}. ${c.loro}: ${eur(v.at(-1)[2], 0)}">
+${tacche.map((n) => `<path d="M0 ${Y(n)}H${w}" stroke="${Math.abs(n - v[0][1]) < 1e-6 ? '#555' : 'var(--grid)'}"/><text x="${W}" y="${Y(n) + 4}" text-anchor="end">${n.toLocaleString('de-DE', { maximumFractionDigits: a.s < 1 ? 1 : 0 })}</text>`).join('')}
+<path d="${linea(2)}" fill="none" stroke="var(--mk)" stroke-width="1.5" stroke-dasharray="4 3" stroke-linejoin="round"/><path d="${linea(1)}" fill="none" stroke="var(--amber)" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="0" y="${h + 22}">${gg(v[0][0])}</text>${v.length > 6 ? `<text x="${X(mez)}" y="${h + 22}" text-anchor="middle">${gg(v[mez][0])}</text>` : ''}<text x="${w}" y="${h + 22}" text-anchor="end">${gg(v.at(-1)[0])}</text>
+<g class="hov" visibility="hidden"><path d="M0 0V${h}" stroke="#777"/><circle r="4" fill="var(--amber)"/></g></svg>`;
+    const g = el.querySelector('.hov'), via = () => { g.setAttribute('visibility', 'hidden'); leg.innerHTML = legenda(c); };
+    const muovi = (e) => {
+      const i = Math.max(0, Math.min(v.length - 1, Math.round((e.clientX - el.getBoundingClientRect().left) / w * (v.length - 1)))), x = v[i];
+      g.setAttribute('visibility', 'visible'); g.setAttribute('transform', `translate(${X(i)} 0)`); g.querySelector('circle').setAttribute('cy', Y(x[1]));
+      leg.innerHTML = `<span><b>${gg(x[0])}</b></span><span><i></i>${eur(x[1], 0)}</span><span><i class="k"></i>${eur(x[2], 0)}</span>`;
     };
-    for (const [key,label,days] of periods) {
-      const control = button(label,'range-button',() => { selectedPeriod.set(book.id,key); render(); });
-      control.dataset.period = key;
-      if (Number.isFinite(days) && days > 0) control.setAttribute('aria-label','Ultimi ' + days + ' giorni');
-      range.append(control);
-    }
-    parent.append(range,figure);
-    render();
-  }
-
-  function fee(parent) {
-    const model = state.v2?.fee;
-    if (!model?.label) return;
-    const label = model.label + (Number.isFinite(model.eur_per_order) ? ' · ' + euros.format(model.eur_per_order) + ' per ordine' : '');
-    parent.append(pill(label));
-  }
-
-  function bookChart(parent, book) {
-    const item = card(parent,'hero book-hero');
-    const header = node('div','card-top');
-    header.append(node('h2','',book.label === 'Base' ? 'Portafoglio Base' : book.label || 'Portafoglio Base'));
-    fee(header);
-    const change = state.evidence[book.id]?.net_return_pct;
-    const base = book.id === 'base' ? state.v2?.base : null;
-    const equity = base?.equity_usd ?? book.equity;
-    const cash = base?.cash_usd ?? book.cash;
-    const amount = node('p','book-amount num',fmt(equity));
-    amount.append(node('span','coin','USD'));
-    item.append(header,amount,node('p','change ' + tint(change),Number.isFinite(change) ? pct(change) + ' dall’avvio' : 'Rendimento in attesa'));
-    chart(item,book);
-    const metrics = node('div','book-extra thin');
-    const allCash = cash === equity && book.positions === 0;
-    metrics.append(node('p','muted',allCash ? 'Tutto in liquidità' : 'Liquidità ' + usd(cash)),
-      node('p','muted',Number.isFinite(book.positions) ? count(book.positions) + (book.positions === 1 ? ' posizione aperta' : ' posizioni aperte') : ''));
-    const connection = node('p','desk-network muted');
-    connection.dataset.deskNetwork = '';
-    item.append(metrics,connection);
-  }
-
-  function progressStatus(value) {
-    const code = typeof value === 'object' && value !== null ? value.status ?? value.passed : value;
-    const key = typeof code === 'string' ? code.toLowerCase() : code === true ? 'passed' : code === false ? 'failed' : 'pending';
-    const [label,tone] = Object.hasOwn(progress,key) ? progress[key] : [String(code),''];
-    return pill(label,tone);
-  }
-
-  function collaborators(parent, bookId) {
-    const groups = state.v2?.agents;
-    const agents = Array.isArray(groups) ? groups.filter(a => {
-      if (!a) return false;
-      if (a.book) return a.book === bookId;
-      if (a.scope === 'lab') return bookId !== 'base';
-      if (a.scope === 'base') return bookId === 'base';
-      return true;
-    }) : [];
-    const item = card(parent,'book-people');
-    item.append(node('h2','','Catena di collaboratori'));
-    if (!agents.length) item.append(node('p','muted','Controlli e azioni in attesa.'));
-    for (const agent of agents) {
-      const person = node('article','book-person'), top = node('div','card-top');
-      const info = node('div','person-identity');
-      info.append(node('h3','',agent.name || agent.id));
-      if (agent.kind) info.append(node('span','muted',agent.kind === 'ai' ? 'AI' : agent.kind === 'deterministic' ? 'Deterministico' : agent.kind));
-      top.append(info);
-      if (agent.status) top.append(progressStatus(agent.status));
-      person.append(top,node('p','muted',agent.checked_at ? 'Ultimo controllo · ' + when(agent.checked_at) : 'Controllo in attesa'));
-      if (agent.last_action || agent.last_action_at) {
-        const action = node('p','brief',agent.last_action);
-        if (agent.last_action_at) action.prepend(node('span','muted',when(agent.last_action_at) + ' · '));
-        person.append(action);
-      } else person.append(node('p','muted','Nessuna azione registrata.'));
-      item.append(person);
-    }
-  }
-
-  function baseAllocations(parent, compact = false) {
-    const base = state.v2?.base;
-    if (!Array.isArray(base?.allocations)) return;
-    const allocations = base.allocations.filter(a => a?.label || a?.id);
-    const item = card(parent,'base-allocations');
-    item.append(node('h2','','Strategie del Base'));
-    if (!allocations.length) item.append(node('p','muted','Nessuna strategia assegnata.'));
-    if (compact) {
-      if (allocations.length) {
-        const active = allocations.filter(a => a.active === true || a.active === 1).length;
-        const known = allocations.every(a => isInactive(a) || a.active === true || a.active === 1);
-        const summary = known
-          ? count(active) + ' su ' + count(allocations.length) + (active === 1 ? ' attiva' : ' attive')
-          : count(allocations.length) + (allocations.length === 1 ? ' strategia' : ' strategie');
-        item.append(node('p','muted',summary));
-      }
-      jump(item,'Vedi le allocazioni','base');
-      return;
-    }
-    for (const a of allocations) {
-      const row = node('article','line-item'), heading = node('div','card-top');
-      heading.append(node('h3','',a.label || a.id));
-      if (isInactive(a)) heading.append(pill('Non attiva'));
-      else if (a.active === true || a.active === 1) heading.append(pill('Attiva','mint'));
-      row.append(heading);
-      positionData(row,[
-        ['Peso assegnato',a.weight_pct,sharePct],['Esposizione',a.exposure_usd,usd],
-        ['Risultato',a.pnl_usd,signedUsd],['Posizioni',a.positions,count],
-      ].filter(([,value]) => Number.isFinite(value)).map(([label,value,format]) => [label,format(value)]));
-      item.append(row);
-    }
-    const limits = [['Per titolo',base.limits?.symbol_pct],['Per settore',base.limits?.sector_pct],
-      ['Overnight',base.limits?.overnight_pct],['Esposizione lorda',base.limits?.gross_pct]]
-      .filter(([,value]) => Number.isFinite(value));
-    if (limits.length) {
-      const row = node('div','line-item');
-      row.append(node('h3','','Limiti del Base'));
-      positionData(row,limits.map(([label,value]) => [label,sharePct(value)]));
-      item.append(row);
-    }
-  }
-
-  function candidatePipeline(parent) {
-    const items = state.v2?.candidates;
-    title(parent,'Strategie candidate');
-    if (!Array.isArray(items) || !items.length) {
-      empty(parent,'Nessuna candidata pubblicata','Qui appariranno i test, il replay e la prova sulle nuove sedute.');
-      return;
-    }
-    const grid = node('div','candidate-grid');
-    const stages = [['tests','Test del collaboratore'],['replay','Replay storico'],['forward','Prova sulle nuove sedute']];
-    for (const candidate of items) {
-      if (!candidate) continue;
-      const item = card(grid,'candidate'), head = node('div','card-top');
-      head.append(node('h3','',candidate.name || candidate.id));
-      const stage = stages.find(([key]) => key === candidate.stage);
-      if (stage) head.append(pill(stage[1],'blue'));
-      else if (candidate.stage) head.append(progressStatus(candidate.stage));
-      item.append(head);
-      for (const [key,label] of stages) {
-        const entry = candidate[key];
-        const row = node('div','candidate-step'), top = node('div','card-top');
-        const hasForward = key === 'forward' && Number.isFinite(entry?.complete_sessions) && Number.isFinite(entry?.required_sessions);
-        const result = hasForward ? entry.complete_sessions >= entry.required_sessions ? 'passed' : entry.complete_sessions ? 'observing' : 'pending' : entry;
-        top.append(node('strong','',label),progressStatus(result));
-        row.append(top);
-        const detail = entry?.summary || entry?.reason;
-        if (typeof detail === 'string') row.append(node('p','muted',detail));
-        const facts = [];
-        if (hasForward) facts.push(count(entry.complete_sessions) + ' / ' + count(entry.required_sessions) + ' sedute complete');
-        if (Number.isFinite(entry?.trials)) facts.push(count(entry.trials) + (entry.trials === 1 ? ' prova' : ' prove'));
-        if (Number.isFinite(entry?.errors) && entry.errors > 0) facts.push(count(entry.errors) + (entry.errors === 1 ? ' errore' : ' errori'));
-        if (key === 'replay' && Number.isFinite(entry?.sessions)) facts.push(count(entry.sessions) + ' sedute');
-        if (entry?.from || entry?.to) facts.push(daySpan(entry.from,entry.to));
-        if (entry?.repeatable === true) facts.push('Risultati ripetibili');
-        if (entry?.repeatable === false) facts.push('Risultati non ripetibili');
-        if (facts.length) row.append(node('p','muted',facts.join(' · ')));
-        if (Array.isArray(entry?.alerts)) {
-          for (const alert of entry.alerts) if (typeof alert === 'string') row.append(node('p','muted',alert));
-        }
-        item.append(row);
-      }
-      if (candidate.reason) item.append(node('p','brief thin',candidate.reason));
-    }
-    parent.append(grid);
-  }
-
-  const scheduled = () => (state.wakes || []).filter(w => ['pending','awaiting_price','running'].includes(w.status))
-    .sort((a,b) => a.due-b.due);
-  const bookLabel = id => state.books.find(b=>b.id === id)?.label || id;
-  const confirmCancel = () => new Promise(resolve => {
-    try {
-      if (tg?.showConfirm) { tg.showConfirm('Annullare questo risveglio?',resolve); return; }
-    } catch {}
-    resolve(window.confirm('Annullare questo risveglio?'));
+    el.onpointermove = muovi; el.onpointerdown = muovi; el.onpointerleave = el.onpointerup = el.onpointercancel = via;
   });
+}
+function scintilla(v, w = 190, h = 46) {
+  const riga = (y) => `<path d="M0 ${y}H${w}" stroke="#6a6a66" stroke-dasharray="3 3"/>`;
+  if (v.length < 2) return `<svg width="${w}" height="${h}" aria-hidden="true">${riga(h / 2)}</svg>`;
+  const n = v.map((x) => x[1]), hi = Math.max(...n), k = hi - Math.min(...n) || 1, y = (q) => 2 + (hi - q) / k * (h - 4);
+  return `<svg width="${w}" height="${h}" aria-hidden="true" fill="none">${riga(y(n[0]))}<path d="${n.map((q, i) => `${i ? 'L' : 'M'}${(i / (n.length - 1) * w).toFixed(1)} ${y(q).toFixed(1)}`).join('')}" stroke="var(--amber)" stroke-width="2" stroke-linejoin="round"/></svg>`;
+}
 
-  function instrument(symbol, subtitle) {
-    const ticker = String(symbol || '—').toUpperCase(), identity = node('span','instrument-identity');
-    const mark = node('span','ticker',ticker.slice(0,2));
-    mark.setAttribute('aria-hidden','true');
-    if (['AAPL','NVDA','MSFT'].includes(ticker)) mark.classList.add(ticker.toLowerCase());
-    if (Object.hasOwn(instrumentNames,ticker)) {
-      const icon = document.createElement('img');
-      icon.alt = '';
-      icon.decoding = 'async';
-      icon.addEventListener('load',() => mark.replaceChildren(icon),{once:true});
-      icon.src = `logos/${ticker}.png`;
-    }
-    const name = node('span','instrument-name');
-    name.append(node('strong','asset',ticker));
-    const details = [Object.hasOwn(instrumentNames,ticker) ? instrumentNames[ticker] : '',subtitle].filter(Boolean);
-    if (details.length) name.append(node('span','muted',details.join(' · ')));
-    identity.append(mark,name);
-    return identity;
-  }
+// ---- righe
+const due = (a, b, c = '') => `<span class="e"><span class="t1 ${c}">${a}</span><span class="t2">${b}</span></span>`;
+const inMano = (x, k) => `<button class="row" data-titolo="${k}">${logo(x.s)}<span class="m"><span class="t1">${esc(x.n)}</span><span class="t2 n">${num(x.q, x.q % 1 ? 2 : 0)} ${x.q === 1 ? 'azione' : 'azioni'}, ${eur(x.v, 0)}</span></span>${due(seur(x.g), pct(x.p), col(x.g))}</button>`;
+const finita = (x) => `<div class="row">${logo(x.s)}<span class="m"><span class="t1">${esc(x.n)}</span><span class="t2">${gg(x.al)}, ${esc(x.perche)}</span></span>${due(seur(x.g), pct(x.p), col(x.g))}</div>`;
+function portafoglio(v, fondo) {
+  const righe = v.map((x) => { mano.push(x); return inMano(x, mano.length - 1); }).join('');
+  const sp = fondo > 1 ? `<div class="row">${logo('SPY')}<span class="m"><span class="t1">S&amp;P 500</span><span class="t2">I soldi che nessuno sta usando</span></span>${due(eur(fondo, 0), '', 'soft')}</div>` : '';
+  return card(`${h2('In portafoglio', v.length ? eur(v.reduce((s, x) => s + x.v, 0) + fondo, 0) : '')}${righe}${sp}${righe || sp ? '' : vuoto('Ancora niente.')}`, 'rows');
+}
+const operazioni = (x) => x.quante_chiuse ? card(`${h2('Operazioni chiuse', seur(x.incassato))}${x.chiuse.map(finita).join('')}`, 'rows') : '';
+const riga = (x, go, k, sotto, dx = '') => `<button class="row" data-go="${esc(go)}"><span class="m"><span class="t1 name">${esc(x)}${tag(k)}</span><span class="t2">${sotto}</span></span>${dx}${chev}</button>`;
+const guad = (x) => x.partita ? due(seur(x.vale - x.soldi, 0), '', col(x.vale - x.soldi)) : '';
 
-  function positionResult(returns, pnl, priceFallback = 'Prezzo in attesa') {
-    const result = node('span','position-result');
-    result.append(node('strong','change ' + tint(returns),pct(returns)),
-      node('span','muted num',Number.isFinite(pnl) ? signedUsd(pnl) : priceFallback));
-    return result;
-  }
+function bottone(azione, nome, testo, conferma) {
+  const k = azione + nome;
+  if (!manda) return `<p class="small">Puoi scriverlo al bot: «${azione} ${esc(nome)}».</p>`;
+  if (attesa[k] > Date.now()) return '<button class="btn" disabled>Ricevuto, un momento…</button>';
+  return `<button class="btn ${sicuro === k ? 'w' : ''}" data-cmd="${esc(azione)}" data-nome="${esc(nome)}">${sicuro === k ? conferma : testo}</button>`;
+}
 
-  function positionData(parent, stats) {
-    if (!stats.length) return;
-    const metrics = node('div','position-data');
-    for (const [label,value] of stats) {
-      const detail = node('span','',label + ' ');
-      detail.append(node('b','num',value));
-      metrics.append(detail);
-    }
-    parent.append(metrics);
-  }
+// ---- schermate
+const vista = {
+  base() {
+    const b = S.base, v = b.serie, n = span === 1 ? v.slice(-22) : span === 2 ? v.slice(-6) : v;
+    const g = b.vale - b.soldi, ieri = v.at(-1)[0] === 'adesso' ? b.vale - v.at(-2)[1] : null;
+    const taglio = n === v ? n : n.map((x) => [x[0], x[1], x[2] * n[0][1] / n[0][2]]);
+    return `<div class="top"><h1 class="q">Valore del Base</h1><p class="big">${eur(b.vale)}</p><p class="n">${b.partito ? `<b class="${col(g)}">${seur(g)}</b> dall’inizio${ieri == null ? '' : `, <b class="${col(ieri)}">${seur(ieri)}</b> oggi`}` : 'Soldi finti, pronti a partire'}</p></div>
+${b.stop_base ? card(`<h2>Il Base è fermo</h2><p class="txt">Ha perso il 20% dal suo massimo. Non compra più finché non decidi tu.</p>${bottone('riparti', 'Base', 'Riparti', 'Sì, riparti')}`) : ''}
+${base().filter((x) => !x.partita).map((x) => card(x.stato === 'fermata' ? `<p class="txt">Hai bloccato «${esc(x.nome)}»: non entra nel Base.</p>${bottone('sblocca', x.nome, 'Falla entrare', 'Sì, falla entrare')}` : `<p class="txt">«${esc(x.nome)}» ha superato l’esame. ${maius(giorno(x.dal))} entra nel Base con ${eur(b.vale * .2, 0)}.</p>${bottone('blocca', x.nome, 'Blocca l’ingresso', 'Sì, bloccala')}`)).join('')}
+${card(`${b.partito ? contro(b) : '<h2>Contro il mercato</h2>'}${grafico('base', taglio, 'Base', 'S&amp;P 500, stessi soldi')}
+${v.length > 7 ? `<div class="seg">${['Dall’inizio', 'Mese', 'Settimana'].map((t, i) => `<button data-span="${i}" aria-pressed="${span === i}"><span>${t}</span></button>`).join('')}</div>` : ''}
+${b.partito ? stats([['Calo massimo', giu(b.calo)], ['Chiuse bene', b.quante_chiuse ? `${b.bene} su ${b.quante_chiuse}` : '–'], ['Sull’S&amp;P 500', eur(b.fondo, 0)]]) : ''}`)}
+${card(`${h2('Strategie al lavoro')}${base().map((x) => riga(x.nome, x.id, x.genere, stato(x), guad(x))).join('') || vuoto('Nessuna ancora.')}`, 'rows')}
+${b.partito ? portafoglio(b.titoli, b.fondo) : ''}${operazioni(b)}
+${S.scalable ? card(`<h2>Prezzi di Scalable</h2>${vuoto(D(S.scalable) > new Date() ? `Accesso valido fino a ${giorno(S.scalable)}, ore ${ore(S.scalable)}.` : 'L’accesso è scaduto: va rinnovato.')}`) : ''}`;
+  },
+  lab() {
+    const nel = base().map((x) => x.nome);
+    return `${top(`${['', 'Una strategia', 'Due strategie', 'Tre strategie', 'Quattro strategie', 'Cinque strategie', 'Sei strategie'][S.lab.length] ?? S.lab.length + ' strategie'} in prova`, 'Ognuna ha 10.000 € finti suoi. Toccale per i dettagli.')}
+${S.lab.map((x) => { const p = x.partita ? (x.vale / x.soldi - 1) * 100 : 0; return `<button class="lab" data-go="${esc(x.id)}"><span style="width:100%;display:flex;align-items:center;gap:8px"><span style="flex:1;min-width:0;font-size:17px;line-height:24px;font-weight:600">${esc(x.nome)}</span>${nel.includes(x.nome) ? '<span class="tag">Nel Base</span>' : ''}${tag(x.genere)}${chev}</span>
+<span class="g">${scintilla(x.serie)}<span class="n"><b class="${col(p)}" style="display:block;font-size:20px;line-height:26px">${x.partita ? pct(p) : '–'}</b><span class="small">${x.partita ? `mercato ${pct((fine(x)[2] / x.serie[0][2] - 1) * 100)}` : ''}</span></span></span><span class="small">${stato(x)}</span></button>`; }).join('')}`;
+  },
+  squadra() {
+    const ai = S.consiglieri.map((c) => riga(c.nome, 'cons:' + c.nome, 'AI', `${c.finiti} consigli su 20 valutati`, c.finiti ? due(pct(c.effetto), '', col(c.effetto)) : ''));
+    const str = (x) => riga(x.nome, x.id, x.genere, stato(x), guad(x));
+    return `${top('La squadra', 'A destra, quanto ha guadagnato o perso ognuno.')}
+${card(`${h2('Comandano e controllano')}${riga('Capo', 'capo', 'AI', 'Legge le notizie, decide, vota le sue previsioni')}${riga('Guardiano', 'guardiano', 'Regole', 'Fa scattare stop e limiti, non si può spegnere')}${riga('Officina', 'officina', 'Regole', 'Esamina le idee nuove, la domenica')}`, 'rows')}
+${card(`${h2('Comprano nel Base')}${base().map(str).join('') || vuoto('Nessuna ancora.')}`, 'rows')}
+${card(`${h2('In prova nel Lab')}${S.lab.filter((x) => !S.consiglieri.some((c) => c.conto === x.id)).map(str).join('')}${ai.join('')}`, 'rows')}`;
+  },
+  diario() {
+    const p = S.previsioni, t = { mattina: 'Mattina', piano: 'Piano', chiusura: 'Sera', sveglia: 'Sveglia', domenica: 'Domenica' };
+    const fatti = S.giri.filter((x) => oggi(x.q) && x.e === 'fatto');
+    return `${top(fatti.length ? (fatti.some((x) => x.m.length) ? 'Oggi l’AI si è mossa' : 'Oggi nessuna mossa') : 'Il diario', S.quota == null ? '' : `Quota Claude usata questa settimana: ${num(S.quota, 0)}%.`)}
+${card(h2('I giri dell’AI') + (S.giri.map((x) => `<div class="giro"><span class="n">${oggi(x.q) ? ore(x.q) : gg(x.q)}</span><span><span class="t1">${t[x.t] ?? esc(x.t)}</span><span class="soft txt" style="display:block;font-size:15px;line-height:22px">${esc(x.x)}</span></span></div>`).join('') || vuoto('Il primo giro deve ancora partire.')))}
+${card(h2('Previsioni', p.totali ? `${p.giuste} ${p.giuste === 1 ? 'giusta' : 'giuste'} su ${p.totali}` : '') + (p.totali ? `<span class="bar"><span style="width:${p.giuste / p.totali * 100}%;background:var(--pos)"></span><span style="flex:1;background:var(--neg)"></span></span>` : '')
+ + p.aperte.map((x) => `<div class="row">${logo(x.s)}<span class="m"><span class="t1">${esc(x.n)}</span><span class="t2">Entro il ${gg(x.scade)}, sicuro al ${num(x.sic, 0)}%</span></span>${due(pct(x.atteso), 'sul mercato', 'soft')}</div>`).join('')
+ + p.votate.map((x) => `<div class="row">${logo(x.s)}<span class="m"><span class="t1">${esc(x.n)}</span><span class="t2">Prevista ${pct(x.atteso)}, fatta ${pct(x.fatto)}</span></span><b class="${x.ok ? 'pos' : 'neg'}" style="font-size:14px">${x.ok ? 'Giusta' : 'Sbagliata'}</b></div>`).join('') + (p.aperte.length + p.votate.length ? '' : vuoto('Ogni acquisto dell’AI avrà qui la sua previsione, e poi il voto.')))}
+${card(h2('Cosa ha imparato') + S.lezioni.map((l) => `<div><p style="line-height:22px">${esc(l.t)}</p><p class="t2">${esc(maius(l.x))}</p></div>`).join(''))}`;
+  },
+};
 
-  function positionAllocations(parent, position) {
-    if (position.book !== 'base' || !Array.isArray(position.allocations)) return;
-    const allocations = position.allocations.filter(a => a?.label);
-    if (!allocations.length) return;
-    const item = node('div','position-allocations thin'), list = node('ul');
-    item.append(node('h3','','Ripartizione per strategia'),list);
-    for (const a of allocations) {
-      const row = node('li');
-      row.append(node('strong','',a.label));
-      const stats = [['Azioni',a.quantity,count],['Ingresso',a.price,usd],['Stop',a.stop,usd]]
-        .filter(([,value]) => Number.isFinite(value)).map(([label,value,format]) => [label,format(value)]);
-      if (a.overnight === true || a.overnight === 1) stats.push(['Overnight','']);
-      positionData(row,stats);
-      list.append(row);
-    }
-    parent.append(item);
-  }
+const testa = (n, k, cosa) => `<div class="top"><button class="back" data-go="">${svg('M15 5l-7 7 7 7', 18, 2.4)}Indietro</button><div style="display:flex;align-items:center;gap:10px;margin:4px 0 2px"><h1 style="flex:1;font-size:24px;line-height:30px">${esc(n)}</h1>${tag(k)}</div><p>${esc(cosa)}</p></div>`;
+const come = (x) => x.come.perche ? card(h2('Come ragiona') + [['Compra quando', x.come.compra === x.come.vende ? '' : x.come.compra], ['Vende quando', x.come.compra === x.come.vende ? '' : x.come.vende], ['Perché dovrebbe funzionare', x.come.perche]].filter((y) => y[1]).map(([a, b]) => `<div><p class="small">${a}</p><p class="txt">${esc(maius(b))}</p></div>`).join('')) : '';
+function esame(x) {
+  const e = x.esame;
+  if (e?.voto != null) return card(`${h2('Esame sul passato', { BASE: 'Superato', LAB: 'Buono per il Lab' }[e.verdetto] ?? 'Da rivedere')}
+${kv('Voto', `${num(e.voto, 0)} su 100`)}${kv('In più del mercato, all’anno', pct(e.tutto), col(e.tutto))}${kv('In più, nell’ultimo anno', pct(e.ultimo_anno), col(e.ultimo_anno))}${kv('Anni buoni', `${e.anni_buoni} su ${e.anni_tot}`)}${kv('Calo peggiore', '−' + num(e.calo, 0) + '%')}
+<p class="small">Il voto dice quante strategie inutili batte su 100. Il passato non garantisce il futuro.</p>`);
+  if (x.genere === 'AI') return card(h2('Prova dal vivo') + kv('Sedute', x.sedute < 20 ? `${x.sedute} su 20` : x.sedute) + kv('Operazioni chiuse', x.quante_chiuse < 15 ? `${x.quante_chiuse} su 15` : x.quante_chiuse) + '<p class="small">Un’AI ricorda già il passato, quindi per lei contano solo le giornate nuove.</p>');
+  return '';
+}
+function strategia(x) {
+  const g = x.partita ? x.vale - x.soldi : 0;
+  return `${testa(x.nome, x.genere, x.cosa)}
+<div class="top">${x.partita ? `<p class="big">${eur(x.vale)}</p><p class="n"><b class="${col(g)}">${seur(g)}</b>, partita con ${eur(x.soldi, 0)} finti</p>` : `<p>${stato(x)}.</p>`}</div>
+${card(`${x.partita && x.serie.length > 1 ? contro(x) : '<h2>Contro il mercato</h2>'}${grafico(x.id, x.serie, 'Strategia', 'S&amp;P 500, stessi soldi')}
+${x.partita ? stats([['Calo massimo', giu(x.calo)], ['Chiuse bene', x.quante_chiuse ? `${x.bene} su ${x.quante_chiuse}` : '–'], ['Sedute', x.sedute]]) : ''}${x.partita && pausa(x) ? `<p class="small">${stato(x)}.</p>` : ''}${x.domani.length ? `<p class="small">Alla prossima apertura: ${x.domani.map(([z, n]) => `${z} ${esc(n)}`).join(', ')}.</p>` : ''}`)}
+${esame(x)}${x.partita ? portafoglio(x.titoli, x.fondo) : ''}${operazioni(x)}
+${x.note.length ? card(h2('Cosa ha deciso') + x.note.map(([q, t]) => `<div class="giro"><span class="n">${gg(q)}</span><span class="txt">${esc(t)}</span></div>`).join('')) : ''}
+${come(x)}${x.gruppo === 'base' && x.partita && x.stato === 'attiva' ? card(`<p class="txt">Vuoi toglierla dal Base? Vende tutto e i soldi vanno sull’S&amp;P 500.</p>${bottone('blocca', x.nome, 'Spegni', 'Sì, spegnila')}`) : ''}`;
+}
+const atto = (g, t, r = '') => `<div class="giro"><span class="n">${gg(g)}</span><span style="display:flex;gap:12px"><span class="txt" style="flex:1">${t}</span>${r}</span></div>`;
+const pagine = {
+  capo() {
+    const c = S.capo, f = S.giri.filter((x) => x.e === 'fatto'), mio = S.lab.find((x) => x.nome === 'Le scelte del Capo');
+    return `${testa('Capo', 'AI', 'Legge le notizie, decide cosa fare e vota le sue previsioni. Nel Base può solo chiudere: per comprare di testa sua ha il suo portafoglio nel Lab.')}
+${card(h2('Le sue chiusure nel Base', c.quanti ? pct(c.effetto) : '') + (c.interventi.map((x) => atto(x.giorno, `Ha chiuso ${esc(x.n)}`, `<b class="n ${col(x.valore)}">${pct(x.valore)}</b>`)).join('') || vuoto('Nessuna, per ora. Qui vedrai quanto hanno fatto risparmiare: se dopo 20 hanno fatto perdere, perde il permesso.')))}
+${mio ? card(`${h2('Il suo portafoglio')}${riga(mio.nome, mio.id, 'AI', stato(mio), guad(mio))}`, 'rows') : ''}
+${card(h2('Previsioni') + kv('Giuste', S.previsioni.totali ? `${S.previsioni.giuste} su ${S.previsioni.totali}` : '–') + kv('Ancora aperte', S.previsioni.aperte.length))}
+${card(h2('Ultimi giri') + (f.slice(0, 5).map((x) => atto(x.q, x.m.length ? esc(maius(x.m.join(', '))) : 'Nessuna mossa')).join('') || vuoto('Il primo giro deve ancora partire.')))}`;
+  },
+  guardiano: () => `${testa('Guardiano', 'Regole', 'Fa scattare stop e limiti da solo. Nessuno lo può spegnere, nemmeno il Capo.')}
+${card(h2('I suoi limiti') + [['Massimo su un titolo', '15%'], ['Massimo su un settore', '35%'], ['Avviso, se il Base perde', '10%'], ['Si ferma, se il Base perde', '20%']].map(([a, b]) => kv(a, b)).join(''))}
+${card(h2('Ultimi interventi') + (S.guardiano.map((x) => atto(x.giorno, `${esc(maius(x.cosa))}<span class="small" style="display:block">${esc(x.chi)}</span>`)).join('') || vuoto('Nessuno, per ora.')))}`,
+  officina: () => `${testa('Officina', 'Regole', 'Prova ogni idea nuova su dieci anni di Borsa e contro mille strategie inutili. Passa solo chi le batte quasi tutte.')}
+${card(h2('Ultime idee provate') + S.idee.map((x) => atto(x.giorno, esc(x.nome), `<b class="${x.esito === 'BASE' || x.esito === 'LAB' ? 'pos' : 'sub'}" style="font-size:14px;line-height:23px">${{ BASE: 'Passa', LAB: 'Va in Lab', BARA: 'Barava' }[x.esito] ?? 'Scartata'}</b>`)).join(''))}`,
+  cons(nome) {
+    const c = S.consiglieri.find((x) => x.nome === nome);
+    if (!c) return vista.squadra();
+    const a = tutte().find((x) => x.id === c.conto), b = tutte().find((x) => x.id === c.gemello), v = a && b ? a.serie.map((p, i) => [p[0], p[1], b.serie[i]?.[1] ?? p[1]]) : [];
+    return `${testa(c.nome, 'AI', 'Dà consigli prima di un acquisto. Non ha soldi suoi: si confrontano due portafogli uguali, uno lo ascolta e uno no.')}
+${card(`<h2>Con e senza di lui</h2>${grafico('cons', v, 'Ascoltandolo', 'Senza')}`)}
+${card(h2('La prova') + kv('Consigli valutati', `${c.finiti} su 20`) + kv('Effetto dei suoi no', c.finiti ? pct(c.effetto) : '–', c.finiti ? col(c.effetto) : '') + `<div><p class="small">La sua domanda</p><p class="txt">${esc(maius(c.domanda))}</p></div>`)}
+${card(h2('Ultimi consigli') + (c.consigli.map((x) => atto(x.giorno, `<b>${esc(x.n)}: ${x.parere === 'si' ? 'sì' : 'no'}.</b> ${esc(x.perche)}`, x.valore == null || x.parere === 'si' ? '' : `<b class="n ${col(x.valore)}">${pct(x.valore)}</b>`)).join('') || vuoto('Nessuno ancora: parla quando la strategia sta per comprare.')))}`;
+  },
+};
 
-  function positions(parent, items, compact = false) {
-    const panel = card(parent,'holdings');
-    panel.append(node('h2','','Posizioni aperte'));
-    if (!items.length) {
-      panel.append(node('p','muted','Nessuna posizione aperta.'));
-      return;
-    }
-    for (const [i,p] of items.entries()) {
-      const row = node('details','instrument'), head = node('summary','position-summary');
-      const mark = p.mark ?? p.bid;
-      const hasQuote = Number.isFinite(mark) && mark > 0 && Number.isFinite(p.price) && p.price > 0;
-      const returns = p.return_pct ?? (hasQuote ? 100*(mark-p.price)/p.price : null);
-      const pnl = p.pnl ?? (hasQuote && Number.isFinite(p.quantity) ? (mark-p.price)*p.quantity : null);
-      const name = [compact ? bookLabel(p.book) : '',p.overnight ? 'Overnight' : ''].filter(Boolean).join(' · ');
-      head.append(instrument(p.symbol,name),positionResult(returns,pnl,hasQuote ? usd(mark) : undefined),node('span','chevron','›'));
-      head.lastChild.setAttribute('aria-hidden','true');
-      const key = 'instrument-'+p.book+'-'+p.symbol+'-'+i;
-      row.open = expanded.get(key) || false;
-      head.addEventListener('click',() => expanded.set(key,!row.open));
-      row.append(head);
-      const trailing = usesTrail(p.stop_kind);
-      const stats = [['Azioni',count(p.quantity)],['Ingresso',usd(p.price)],
-        [trailing ? 'Stop dinamico' : 'Stop',usd(p.stop)]];
-      if (Number.isFinite(mark) && mark > 0) stats.push(['Ultimo prezzo',usd(mark)]);
-      if (hasQuote && (p.return_pct == null || p.pnl == null)) stats.push(['Stima al lordo dei costi','']);
-      if (trailing && Number.isFinite(p.peak)) stats.push(['Massimo',usd(p.peak)]);
-      positionData(row,stats);
-      positionAllocations(row,p);
-      if (p.thesis) row.append(node('p','brief thin',p.thesis));
-      panel.append(row);
-    }
-  }
+function apri(x) {
+  const lo = x.stop, d = $('#sheet'), max = lo && Math.max(x.ora, x.usd) * 1.06, k = (n) => Math.max(0, Math.min(100, (n - lo) / (max - lo) * 100)).toFixed(1);
+  d.innerHTML = `<div><div style="display:flex;align-items:center;gap:12px">${logo(x.s, 'l')}<span style="flex:1;min-width:0"><h2 id="sheet-t" style="font-size:20px;line-height:26px">${esc(x.n)}</h2><span class="small">${esc(x.di)}, dal ${gg(x.dal)}</span></span><span class="n" style="text-align:right"><b class="${col(x.g)}" style="font-size:18px">${seur(x.g)}</b><br><span class="small">${pct(x.p)}</span></span></div>
+<p class="txt">${esc(x.perche)}</p>
+${kv('Prezzo pagato', num(x.usd) + ' $')}${kv('Prezzo adesso', num(x.ora) + ' $')}
+${lo ? `<div class="range" role="img" aria-label="Si vende da sola a ${num(lo)} dollari"><i></i><s style="left:${k(x.usd)}%"></s><u style="left:${k(x.ora)}%"></u><span style="left:0">Si vende da sola a ${num(lo)} $</span></div>` : ''}
+${x.prev ? `<p class="soft" style="font-size:15px;line-height:22px">${esc(x.prev)}</p>` : ''}<button class="btn" data-chiudi>Chiudi la scheda</button></div>`;
+  d.showModal();
+}
 
-  function closedPositions(parent, fills) {
-    const item = card(parent,'holdings');
-    item.append(node('h2','','Ultime posizioni chiuse'));
-    const sells = fills.filter(f => f.side === 'sell').sort((a,b) => b.at-a.at).slice(0,8);
-    if (!sells.length) item.append(node('p','muted','Nessuna chiusura registrata.'));
-    for (const trade of sells) {
-      const row = node('article','instrument');
-      const head = node('div','position-summary');
-      const subtitle = [when(trade.at),trade.book === 'base' && trade.strategy_label].filter(Boolean).join(' · ');
-      head.append(instrument(trade.symbol,subtitle),positionResult(trade.return_pct,trade.pnl,usd(trade.price)));
-      row.append(head);
-      if (trade.why) row.append(node('p','muted closing-note',trade.why));
-      item.append(row);
-    }
+// ---- insieme
+function mostra(su) {
+  if (!S) return;
+  serie.clear(); mano = [];
+  const x = page && tutte().find((y) => y.id === page), [k, a] = (page ?? '').split(/:(.*)/s), y = scrollY;
+  $('#view').innerHTML = x ? strategia(x) : page && pagine[k] ? pagine[k](a) : vista[tab]();
+  $('#tabs').innerHTML = Object.keys(vista).map((t) => `<button data-tab="${t}" ${t === tab ? 'aria-current="page"' : ''}>${svg(P[t])}${maius(t)}</button>`).join('');
+  disegna(); scrollTo(0, su ? 0 : y); quando();
+  tg?.BackButton?.[page ? 'show' : 'hide']?.();
+}
+function quando() {
+  if (!S) return;
+  const min = Math.round((Date.now() / 1000 - S.relay_at) / 60), o = $('#ora');
+  o.className = S.aperta && min < 5 ? 'viva' : '';
+  o.textContent = min >= 5 ? `Fermo da ${min < 90 ? min + ' minuti' : Math.round(min / 60) + ' ore'}` : S.aperta ? 'Borsa aperta' : 'Borsa chiusa';
+}
+document.addEventListener('click', async (e) => {
+  const b = e.target.closest('button');
+  if (!b) { if (e.target.id === 'sheet') $('#sheet').close(); return; }
+  const d = b.dataset;
+  if (!('cmd' in d)) sicuro = null;
+  if ('tab' in d) { tab = d.tab; page = null; mostra(true); }
+  else if ('go' in d) { page = d.go || null; mostra(true); }
+  else if ('span' in d) { span = +d.span; mostra(); }
+  else if ('titolo' in d) apri(mano[+d.titolo]);
+  else if ('chiudi' in d) $('#sheet').close();
+  else if ('cmd' in d) {
+    const k = d.cmd + d.nome;
+    if (sicuro !== k) { sicuro = k; return mostra(); }
+    sicuro = null; attesa[k] = Date.now() + 60000; mostra();
+    try { await manda(d.cmd, d.nome); } catch { delete attesa[k]; mostra(); (tg?.showAlert ? tg.showAlert.bind(tg) : alert)('Non è partito. Chiudi e riapri l’app dal bot, poi riprova.'); }
   }
-
-  function liveCoverage(live) {
-    return Number.isFinite(live.expected) ? count(live.fresh) + ' / ' + count(live.expected) : count(live.fresh);
-  }
-
-  function today() {
-    const base = state.books.find(b=>b.id === 'base');
-    const latest = state.reports[0];
-    const text = reportBody(latest).brief;
-    const next = scheduled()[0];
-    if (base) bookChart(view,base);
-    else empty(view,'Base non disponibile','Attendi il prossimo aggiornamento dei portafogli.');
-    const panel = node('div','home-grid');
-    const hero = card(panel,'daily-brief');
-    const label = node('div','card-top');
-    label.append(node('span','eyebrow-tag','Ultimo giro'), node('span','meta',when(latest?.at)));
-    hero.append(label,node('h2','',latest ? (kinds[latest.kind] || latest.kind) : 'Il diario è in attesa'));
-    hero.append(node('p','brief',text ? draft(text,240) : 'Il primo aggiornamento dell’agente apparirà qui dopo un risveglio.'));
-    jump(hero,'Leggi il diario','diary');
-    const quick = node('div','stack');
-    panel.append(quick);
-    const tile = button(undefined,'card quick',() => show('wakes'));
-    const heading = node('span','quick-label','Prossimo risveglio');
-    heading.append(node('span','chevron','↗'));
-    tile.append(heading,node('div','quick-value num quick-time',next ? (next.status === 'running' ? 'In corso' : moment(next.due)) : 'Nessuno'),
-      node('div','quick-caption',next ? kinds[next.kind] || next.kind : 'Apri il calendario'));
-    quick.append(tile);
-    const overview = node('div','portfolio-grid');
-    const holdings = node('div','stack');
-    overview.append(holdings);
-    positions(holdings,state.positions,true);
-    if (base) {
-      closedPositions(holdings,state.fills.filter(f => f.book === base.id));
-      const sidebar = node('div','stack');
-      baseAllocations(sidebar,true);
-      collaborators(sidebar,base.id);
-      overview.append(sidebar);
-    }
-    view.append(overview,panel);
-    const live = state.research?.live;
-    if (live) {
-      title(view,'Controllo sul mercato');
-      const summary = card(view,'research-summary');
-      const details = node('div');
-      details.append(node('strong','','Quotazioni recenti · ' + liveCoverage(live)));
-      if (live.reason) details.append(node('p','muted',live.reason));
-      else if (live.day) details.append(node('p','muted',live.day));
-      summary.append(details);
-      jump(summary,'Apri il Lab','lab');
-    }
-  }
-
-  function tradeList(parent, fills) {
-    if (!fills.length) { parent.append(node('p','muted','Nessun eseguito registrato.')); return; }
-    for (const f of fills.slice(0,12)) {
-      const item = node('div','line-item'), heading = node('div','row');
-      heading.append(node('strong','','' + f.symbol + ' · ' + (f.side === 'buy' ? 'Acquisto' : 'Vendita')),
-        node('span','num ' + tint(f.pnl),f.pnl == null ? usd(f.price) : (f.pnl > 0 ? '+' : '') + usd(f.pnl)));
-      const strategy = f.book === 'base' && f.strategy_label ? ' · ' + f.strategy_label : '';
-      item.append(heading,node('p','muted',when(f.at) + ' · ' + quantity.format(f.quantity) + ' azioni a ' + usd(f.price) + strategy),
-        node('p','brief',f.why));
-      parent.append(item);
-    }
-  }
-
-  function basePage() {
-    const b = state.books.find(x=>x.id === 'base');
-    if (!b) return empty(view,'Base non disponibile','Attendi il prossimo aggiornamento dei portafogli.');
-    bookChart(view,b);
-    const bm = state.state?.benchmarks;
-    if (Number.isFinite(bm?.basket_pct) || Number.isFinite(bm?.spy_pct)) {
-      title(view,'Riferimenti');
-      const comparison = card(view);
-      for (const [label,value] of [['Paniere dei titoli',bm.basket_pct],['S&P 500 · SPY',bm.spy_pct]]) {
-        const row = node('div','row');
-        row.append(node('span','muted',label),node('span','change ' + tint(value),pct(value)));
-        comparison.append(row);
-      }
-      comparison.append(node('p','muted thin','Variazione dei prezzi dall’inizio del monitoraggio.'));
-    }
-    const portfolio = node('div','portfolio-grid'), holdings = node('div','stack');
-    const fills = state.fills.filter(f=>f.book === b.id);
-    portfolio.append(holdings);
-    positions(holdings,state.positions.filter(p=>p.book === b.id));
-    closedPositions(holdings,fills);
-    const sidebar = node('div','stack');
-    baseAllocations(sidebar);
-    collaborators(sidebar,b.id);
-    portfolio.append(sidebar);
-    view.append(portfolio);
-    title(view,'Registro operazioni');
-    tradeList(disclosure(view,'base-fills','Ultimi eseguiti','Paper trading'),fills);
-  }
-
-  function comparison(parent, a, b) {
-    const box = card(parent,'compare');
-    box.append(node('p','eyebrow-tag','Stesso segnale, due uscite'),node('h2','','La prova overnight'),
-      node('p','muted','Confronto dall’avvio dei due Lab, dopo i costi della simulazione.'));
-    const table = node('table'), head = node('thead'), top = node('tr');
-    for (const name of ['Misura','In giornata','Overnight']) {
-      const th = node('th','',name); th.scope = 'col'; top.append(th);
-    }
-    head.append(top); table.append(head);
-    const body = node('tbody');
-    const es = [a,b].map(row=>state.evidence[row.id] || {});
-    for (const [label,prop,display,performance] of [
-      ['Rendimento','net_return_pct',pct,true], ['Sedute valutate','sessions',String,false],
-      ['Trade chiusi','closed',String,false], ['Calo dal picco','drawdown_pct',drawdownPct,false],
-    ]) {
-      const row = node('tr'), th = node('th','',label);
-      th.scope = 'row'; row.append(th);
-      for (const evidence of es) {
-        const v = evidence[prop];
-        row.append(node('td',performance ? 'change ' + tint(v) : '',Number.isFinite(v) ? display(v) : '—'));
-      }
-      body.append(row);
-    }
-    table.append(body);
-    box.append(table);
-  }
-
-  function evidenceTable(parent, label, rows) {
-    const table = node('table','evidence-table'), head = node('thead'), headings = node('tr');
-    table.setAttribute('aria-label',label);
-    for (const label of ['Portafoglio','Netto','Calo max','Chiusure','Sedute']) {
-      const cell = node('th','',label);
-      cell.scope = 'col';
-      headings.append(cell);
-    }
-    head.append(headings);
-    const body = node('tbody');
-    for (const entry of rows) {
-      const row = node('tr'), name = node('th','',entry.label || bookLabel(entry.id));
-      name.scope = 'row';
-      row.append(name,node('td','change ' + tint(entry.net),pct(entry.net)),
-        node('td','',drawdownPct(entry.drawdown)),node('td','',count(entry.closed)),node('td','',count(entry.sessions)));
-      body.append(row);
-    }
-    table.append(head,body);
-    parent.append(table);
-  }
-
-  function researchMetrics(parent, values) {
-    const stats = node('dl','research-metrics');
-    for (const [label,value] of values) {
-      const item = node('div');
-      item.append(node('dt','muted',label),node('dd','num',value));
-      stats.append(item);
-    }
-    parent.append(stats);
-  }
-
-  function researchEvidence(parent, research) {
-    const {live, archive, replay, replay_quotes: quoteReplay, judge, agents, earnings} = research;
-    if (!live && !archive && !replay && !judge && !agents?.length) return;
-    title(parent,'Dati e verifica');
-    const grid = node('div','research-grid');
-    parent.append(grid);
-    if (live) {
-      const item = card(grid,'research-card');
-      item.append(node('h2','','Controllo sul mercato'),node('p','muted',live.day));
-      researchMetrics(item,[['Quotazioni recenti',liveCoverage(live)],['Controlli',count(live.ticks)],
-        ['Segnali',count(live.signals)],['Blocchi',count(live.blocked)]]);
-      if (live.reason) item.append(node('p','brief thin',live.reason));
-    }
-    if (archive?.feed) {
-      const item = card(grid,'research-card');
-      const details = [daySpan(archive.first_day,archive.last_day),feedLabel(archive.feed)].filter(Boolean);
-      item.append(node('h2','','Archivio di mercato'),node('p','muted',details.join(' · ')));
-      researchMetrics(item,[['Barre al minuto',count(archive.bars)],['Barre giornaliere',count(archive.daily_bars)],['Quotazioni',count(archive.quotes)]]);
-    }
-    if (earnings?.checked_at) {
-      const item = card(grid,'research-card');
-      item.append(node('h2','','Trimestrali'),node('p','muted','Calendario indicativo Nasdaq'));
-      for (const event of earnings.events || []) {
-        item.append(node('p','thin',`${event.symbol} · ${event.day} · ${event.timing}`));
-      }
-      if (!earnings.events?.length) item.append(node('p','muted thin','Nessun evento per i titoli seguiti nelle date disponibili.'));
-      if (!earnings.complete) item.append(node('p','muted thin',`Date consultate: ${earnings.days} su ${earnings.requested_days}.`));
-    }
-    for (const [label, report] of [['Replay storico',replay],['Verifica bid/ask',quoteReplay]]) {
-      if (!report?.status || (report === quoteReplay && replay?.mode === 'archived_quotes')) continue;
-      const item = card(grid,'research-card research-wide');
-      const details = [daySpan(report.from,report.to),feedLabel(report.feed),replayModes[report.mode] || report.mode].filter(Boolean);
-      const head = node('div','card-top');
-      head.append(node('h2','',label),pill(replayStatuses[report.status] || report.status,'blue'));
-      item.append(head,node('p','muted',details.join(' · ')));
-      if (report.books?.length) evidenceTable(item,'Risultati del replay',report.books.map(book => ({...book,net:book.net_pct ?? book.net})));
-      else item.append(node('p','muted thin','Risultati in attesa.'));
-    }
-    if (judge) {
-      const item = card(grid,'research-card research-wide');
-      item.append(node('h2','','Valutazione per il Base'));
-      for (const entry of judge.books || []) {
-        const row = node('div','thin research-entry'), head = node('div','card-top');
-        head.append(node('h3','',entry.label || bookLabel(entry.id)));
-        if (typeof entry.eligible === 'boolean') head.append(pill(entry.eligible ? 'Idoneo' : 'Requisiti mancanti',entry.eligible ? 'blue' : 'amber'));
-        row.append(head);
-        researchMetrics(row,[['Netto',pct(entry.net)],['Calo max',drawdownPct(entry.drawdown)],['Sedute',count(entry.sessions)],
-          ['Chiusure',count(entry.closed)],['Risultato chiuso',usd(entry.pnl)]]);
-        if (entry.reason) row.append(node('p','muted',entry.reason));
-        if (entry.exits?.closed) {
-          researchMetrics(row,[['Uscite a stop',count(entry.exits.stops)],['Di cui trailing',count(entry.exits.trails)],
-            ['Overnight chiusi',count(entry.exits.overnight)],['Netto overnight',usd(entry.exits.overnight_pnl)]]);
-        }
-        if (entry.benchmark) {
-          const benchmark = entry.benchmark;
-          const match = node('div','research-benchmark');
-          match.append(node('h4','','Benchmark SPY'));
-          researchMetrics(match,[['Chiusure abbinate',count(benchmark.closed)],['Strategia',usd(benchmark.pnl)],
-            ['SPY',usd(benchmark.spy_pnl)],['Differenza',usd(benchmark.edge)]]);
-          row.append(match);
-        }
-        item.append(row);
-      }
-      if (!judge.books?.length) item.append(node('p','muted thin','Valutazioni in attesa.'));
-      if (judge.pairs?.length) {
-        const paired = node('div','thin research-entry');
-        paired.append(node('h3','','Confronti sulle stesse sedute'));
-        for (const pair of judge.pairs) {
-          const row = node('div','research-pair');
-          const delta = Number.isFinite(pair.delta) ? (pair.delta > 0 ? '+' : '') + fmt(pair.delta) + ' p.p.' : 'Campione insufficiente';
-          row.append(node('h4','',pair.label),node('p','muted',bookLabel(pair.right) + ' − ' + bookLabel(pair.left)));
-          researchMetrics(row,[['Sedute in comune',count(pair.sessions)],['Differenza di rendimento',delta]]);
-          paired.append(row);
-        }
-        item.append(paired);
-      }
-    }
-    if (agents?.length) {
-      const item = card(grid,'research-card research-wide');
-      item.append(node('h2','','Agenti di ricerca'));
-      for (const agent of agents) {
-        const row = node('div','thin card-top'), info = node('div');
-        const details = [agentKinds[agent.kind] || agent.kind,agent.version ? 'Versione ' + agent.version : ''].filter(Boolean);
-        info.append(node('h3','',agent.name),node('p','muted',details.join(' · ')));
-        row.append(info);
-        if (agent.active !== undefined) row.append(pill(isInactive(agent) ? 'Inattivo' : 'Attivo'));
-        item.append(row);
-      }
-    }
-  }
-
-  function lab() {
-    const active = state.books.filter(b => b.id !== 'base' && !isInactive(b));
-    const closed = state.books.filter(b => b.id !== 'base' && isInactive(b));
-    const day = active.find(b=>b.id==='lab_day'), overnight = active.find(b=>b.id==='lab_overnight');
-    const wrapper = node('div','lab-grid');
-    view.append(wrapper);
-    const list = node('div','stack');
-    wrapper.append(list);
-    const append = (dest,b) => {
-      const e = state.evidence[b.id] || {};
-      const end = node('div','lab-card-summary');
-      end.append(node('span','change ' + tint(e.net_return_pct),pct(e.net_return_pct)));
-      chart(end,b,true);
-      const body = disclosure(dest,'book-'+b.id,b.label,
-        usd(b.equity) + ' · ' + (b.positions === 1 ? '1 posizione' : b.positions + ' posizioni'),
-        end);
-      body.parentElement.classList.add('lab-book');
-      const bookHead = node('div','card-top');
-      bookHead.append(node('p','muted','Liquidità ' + usd(b.cash) + ' · calo dal picco ' + drawdownPct(e.drawdown_pct)));
-      fee(bookHead);
-      body.append(bookHead);
-      chart(body,b);
-      const connection = node('p','desk-network muted');
-      connection.dataset.deskNetwork = '';
-      body.append(connection);
-      if (usesTrail(b.stop_kind)) body.append(node('p','muted','Le posizioni usano uno stop dinamico.'));
-      const holdings = node('div','stack book-details');
-      const fills = state.fills.filter(f=>f.book === b.id);
-      positions(holdings,state.positions.filter(p=>p.book === b.id));
-      closedPositions(holdings,fills);
-      collaborators(holdings,b.id);
-      body.append(holdings);
-      title(body,'Ultime operazioni');
-      tradeList(body,fills);
-    };
-    for (const b of active) append(list,b);
-    if (!active.length) empty(list,'Nessun portafoglio attivo','Le strategie in prova appariranno qui.');
-    if (day && overnight) comparison(wrapper,day,overnight);
-    candidatePipeline(view);
-    if (active.length) {
-      const portfolio = card(view,'compare portfolio-comparison');
-      portfolio.append(node('h2','','Confronto portafogli'),node('p','muted','Paper trading dall’avvio, al netto dei costi della simulazione.'));
-      evidenceTable(portfolio,'Portafogli del Lab',active.map(book => {
-        const evidence = state.evidence[book.id] || {};
-        return {label:book.label, id:book.id, net:evidence.net_return_pct, drawdown:evidence.drawdown_pct,
-          closed:evidence.closed,sessions:evidence.sessions};
-      }));
-    }
-    if (state.research) researchEvidence(view,state.research);
-    if (closed.length) {
-      title(view,'Archivio esperimenti');
-      const older = node('div','stack');
-      view.append(older);
-      for (const b of closed) append(older,b);
-    }
-  }
-
-  function diary() {
-    if (!state.reports.length) return empty(view,'Ancora nessun giro','I prossimi aggiornamenti dell’agente appariranno qui e nella chat Telegram.');
-    const list = node('div','stack');
-    view.append(list);
-    for (const [i,row] of state.reports.entries()) {
-      const data = reportBody(row);
-      const body = disclosure(list,'report-'+row.id,kinds[row.kind] || row.kind,when(row.at),i === 0 ? pill('Ultimo','blue') : null,i === 0);
-      body.append(node('p','brief',data.brief || 'Nessuna nota per questo giro.'));
-      for (const [name,text] of Object.entries(data.analysts || {})) {
-        const details = node('details','line-item');
-        const summary = node('summary','row');
-        summary.append(node('strong','',name),node('span','chevron','›'));
-        const key = 'role-'+row.id+'-'+name;
-        details.open = expanded.get(key) || false;
-        summary.addEventListener('click',()=>expanded.set(key,!details.open));
-        details.append(summary,node('p','brief',text));
-        body.append(details);
-      }
-      if (data.news?.length) {
-        const details = node('details','line-item'), summary = node('summary','row'), items = node('ul','sources');
-        summary.append(node('strong','','Fonti'),node('span','chevron','›'));
-        const key = 'sources-'+row.id;
-        details.open = expanded.get(key) || false;
-        summary.addEventListener('click',()=>expanded.set(key,!details.open));
-        for (const entry of data.news.slice(0,8)) {
-          const item = node('li');
-          item.append(node('span','source-name',entry.source));
-          try {
-            const link = new URL(entry.url);
-            if (link.protocol !== 'https:') throw new Error();
-            const a = node('a','',entry.title); a.href = link.href; a.target = '_blank'; a.rel = 'noopener noreferrer'; item.append(a);
-          } catch { item.append(node('span','',entry.title)); }
-          items.append(item);
-        }
-        details.append(summary,items);
-        body.append(details);
-      }
-    }
-    jump(view,'Vedi tutti i risvegli','wakes');
-  }
-
-  function wakes() {
-    const upcoming = scheduled(), previous = state.wakes.filter(w=>!upcoming.includes(w)).sort((a,b)=>b.due-a.due);
-    const allow = Boolean(tg?.initData && cancelWake);
-    const wakeRow = (dest,w) => {
-      const item = card(dest), top = node('div','card-top'), tone = w.status === 'awaiting_price' ? 'amber' : w.status === 'failed' ? 'red' : '';
-      top.append(node('h3','',kinds[w.kind] || w.kind),pill(wakeLabels[w.status] || w.status,tone));
-      item.append(top,node('p','muted',moment(w.due)));
-      if (w.symbol) item.append(node('p','brief',w.symbol + ' sopra ' + usd(w.trigger)));
-      if (w.kind === 'followup') item.append(node('p','brief',w.reason));
-      if (allow && ['pending','awaiting_price'].includes(w.status)) {
-        const waiting = pending.has(w.id);
-        const control = node('div','row thin');
-        const hint = node('span','muted',waiting ? 'In attesa della conferma' : '');
-        const action = button(waiting ? 'Inviato' : 'Annulla','cancel',async () => {
-          if (!await confirmCancel()) return;
-          pending.set(w.id,now());
-          action.disabled = true;
-          hint.textContent = 'Invio in corso…';
-          try {
-            await cancelWake(w.id);
-            hint.textContent = 'In attesa della conferma';
-            feedback.textContent = 'Richiesta di annullamento inviata.';
-          } catch {
-            pending.delete(w.id);
-            action.disabled = false;
-            hint.textContent = 'Connessione non disponibile. Riprova.';
-          }
-        });
-        if (waiting) action.disabled = true;
-        control.append(hint,action);
-        item.append(control);
-      }
-    };
-    const next = node('div','stack');
-    view.append(next);
-    for (const w of upcoming.slice(0,15)) wakeRow(next,w);
-    if (!upcoming.length) empty(next,'Nessun risveglio in coda','Vedrai qui sia i giri fissi sia i controlli fissati dall’agente.');
-    if (previous.length) {
-      title(view,'Storico');
-      const log = node('div','stack');
-      view.append(log);
-      for (const w of previous.slice(0,18)) wakeRow(log,w);
-    }
-  }
-
-  function draw() {
-    for (const b of nav.children) {
-      if (b.dataset.page === screen) b.setAttribute('aria-current','page');
-      else b.removeAttribute('aria-current');
-    }
-    if (!state) return;
-    view.replaceChildren();
-    if (screen === 'today') {
-      page('Oggi','Azioni USA',fullDay.format(Date.now()));
-      today();
-    }
-    if (screen === 'base') { page('Base'); basePage(); }
-    if (screen === 'lab') { page('Lab','Strategie in prova'); lab(); }
-    if (screen === 'diary') { page('Diario','La voce dell’agente','Giri, decisioni e fonti.'); diary(); }
-    if (screen === 'wakes') {
-      view.append(button('‹  Oggi','back',()=>show('today')));
-      page('Risvegli','Agenda del desk','Prossimi controlli e storico, in ora italiana.');
-      wakes();
-    }
-    status();
-  }
-  function show(to) {
-    if (!state || screen === to) return;
-    screen = to;
-    draw(); window.scrollTo(0,0);
-    view.querySelector('h1')?.focus({preventScroll:true});
-    tg?.HapticFeedback?.selectionChanged?.();
-  }
-  for (const [key,icon,label] of pages) {
-    const b = button(undefined,'tab',()=>show(key));
-    b.dataset.page = key;
-    const sign = node('span','tab-icon',icon); sign.setAttribute('aria-hidden','true');
-    b.append(sign,node('span','',label)); nav.append(b);
-  }
-  document.getElementById('schedule-link').onclick = () => show('wakes');
-  draw();
-
-  function status() {
-    if (!state) return;
-    const age = now()-state.relay_at;
-    const phase = state.state?.market;
-    const lag = fallback || age > 125;
-    market.textContent = lag ? 'Dati · ' + clock.format(state.relay_at*1000) : phases[phase] || 'In preparazione';
-    market.title = 'Ultimo aggiornamento ' + when(state.relay_at) + ' · ' + (state.state?.feed || 'feed sconosciuto').toUpperCase();
-    market.previousElementSibling.className = 'market-dot' + (lag || ['data_error','no_fresh_quotes'].includes(phase) ? ' warn' : phase === 'open' ? ' open' : '');
-    const connection = fallback ? 'Canale di riserva' : lag ? 'Dati in attesa di aggiornamento' : 'Dati ricevuti';
-    for (const el of view.querySelectorAll('[data-desk-network]')) {
-      el.textContent = connection + ' · ' + when(state.relay_at);
-      el.classList.toggle('connection-lag',lag);
-    }
-  }
-  window.EquityUI = {
-    receive(next, reserve, action) {
-      if (!next?.paper || !Array.isArray(next.books) || !Array.isArray(next.positions) ||
-          !Array.isArray(next.fills) || !Array.isArray(next.wakes) || !Array.isArray(next.reports) || !next.evidence) return;
-      const equal = state && JSON.stringify({...state,relay_at:0}) === JSON.stringify({...next,relay_at:0});
-      const changeControls = !!cancelWake !== !!action;
-      state = next; fallback = reserve; cancelWake = action;
-      let updated = false;
-      for (const [id,at] of pending) {
-        const wake = state.wakes.find(w=>w.id === id);
-        if (wake?.status === 'cancelled') feedback.textContent = 'Risveglio annullato.';
-        if (wake && !['pending','awaiting_price'].includes(wake.status) || now()-at >= 70) {
-          pending.delete(id); updated = true;
-        }
-      }
-      if (!equal || changeControls || updated) draw();
-      else status();
-    },
-    controls(action) {
-      const changed = Boolean(cancelWake) !== Boolean(action);
-      cancelWake = action;
-      if (changed && screen === 'wakes') draw();
-    },
-    connecting(message, showBot = false) {
-      if (state) return;
-      const text = document.getElementById('connection');
-      if (text) text.textContent = message;
-      document.getElementById('open-bot').hidden = !showBot;
-    },
-    status,
-  };
+});
+document.addEventListener('error', (e) => { const s = e.target.closest?.('.logo'); if (s) s.textContent = s.dataset.s; }, true);
+let larghezza = innerWidth; addEventListener('resize', () => { if (innerWidth !== larghezza) { larghezza = innerWidth; disegna(); } });
+try { tg?.ready(); tg?.expand(); tg?.setHeaderColor?.('#000000'); tg?.setBackgroundColor?.('#000000'); tg?.BackButton?.onClick(() => { page = null; mostra(true); }); } catch {}
+setInterval(quando, 30000);
+window.Desk = {
+  ricevi(s) { const primo = !S; S = s; if (!$('#sheet').open && sicuro === null) mostra(primo); else quando(); },
+  comandi(f) { const c = !manda !== !f; manda = f; if (c && S) mostra(); },
+  avviso(t) { if (!S && $('#attesa')) $('#attesa').textContent = t; },
+};
 })();

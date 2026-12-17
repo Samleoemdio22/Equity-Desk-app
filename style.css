@@ -126,3 +126,17 @@ dialog[open]::backdrop{animation:vedi .25s}
 .fra{font-size:38px;line-height:44px;font-weight:600;letter-spacing:-.03em;font-variant-numeric:tabular-nums;color:var(--amber)}
 .card.rows>.sotto{padding:0 18px 4px}
 .h [data-visto]{white-space:nowrap}
+.mini+.e{min-width:76px}
+.dentro{padding:6px 18px 4px}
+.limiti{position:relative;height:46px;font-size:13px;line-height:18px;color:var(--sub);font-variant-numeric:tabular-nums}
+.limiti i{position:absolute;left:0;right:0;top:8px;height:4px;border-radius:2px;background:#3a3a38}
+.limiti em{position:absolute;top:8px;height:4px;background:var(--neg)}
+.limiti s{position:absolute;top:3px;width:2px;height:14px;background:var(--sub)}
+.limiti u{position:absolute;top:2px;width:16px;height:16px;margin-left:-2px;border-radius:8px;background:var(--amber)}
+.limiti span{position:absolute;top:27px;white-space:nowrap}
+.saltati{display:flex;justify-content:space-between;gap:16px;padding:4px 18px;font-size:15px;line-height:21px;color:var(--soft)}.saltati .small{display:block}
+.motivo{display:grid;grid-template-columns:1fr auto;gap:6px 12px;font-size:15px;line-height:22px}
+.asse{grid-column:1/-1;height:6px;position:relative;background:linear-gradient(var(--mk),var(--mk)) 50%/1px 100% no-repeat}
+.asse i{position:absolute;top:0;bottom:0;left:50%;background:var(--pos);border-radius:0 3px 3px 0}.asse i.giu{left:auto;right:50%;background:var(--neg);border-radius:3px 0 0 3px}
+.corto{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.leggi{min-height:44px;margin:-12px 0 -12px;font-size:15px;font-weight:500;color:var(--ink);align-self:flex-start}

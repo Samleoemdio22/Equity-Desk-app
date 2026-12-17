@@ -140,3 +140,10 @@ dialog[open]::backdrop{animation:vedi .25s}
 .asse i{position:absolute;top:0;bottom:0;left:50%;background:var(--pos);border-radius:0 3px 3px 0}.asse i.giu{left:auto;right:50%;background:var(--neg);border-radius:3px 0 0 3px}
 .corto{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
 .leggi{min-height:44px;margin:-12px 0 -12px;font-size:15px;font-weight:500;color:var(--ink);align-self:flex-start}
+.quanto{display:block!important;height:5px;margin-top:8px}.quanto i{display:block;height:100%;min-width:3px;border-radius:3px;background:var(--pos)}.quanto i.giu{background:var(--neg)}
+.row>.chev{width:16px}
+.sez{display:flex;align-items:baseline;justify-content:space-between;gap:12px;padding:14px 4px 0}
+.gara{width:100%;display:flex;flex-direction:column;gap:10px}.gara .asse{display:block}
+.passo{width:100%;padding-top:12px;box-shadow:0 -1px 0 var(--line);color:var(--soft)}
+.lt .chev{margin-top:4px}
+.dentro-lab{padding:0 4px;margin-top:-6px}

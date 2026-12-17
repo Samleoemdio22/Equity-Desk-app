@@ -1,7 +1,7 @@
 (() => {
 'use strict';
 const $ = (q) => document.querySelector(q), tg = window.Telegram?.WebApp;
-let S = null, impronta = '', tab = 'base', page = null, manda = null, sicuro = null, mano = [], contatore = 0, periodo = 'giorno', guarda = 'oggi', foglio = 'giri', letti = new Set(), epoca = 'vivo', dito = false, arretrato = false;
+let S = null, impronta = '', tab = 'base', page = null, manda = null, sicuro = null, mano = [], contatore = 0, periodo = 'giorno', guarda = 'oggi', foglio = 'giri', letti = new Set(), epoca = 'vivo', daDove = 'periodo', dito = false, arretrato = false;
 const serie = new Map(), archi = new Map(), prima = new Map(), attesa = {};
 const tocco = (forte) => { if (tg?.initData) try { forte ? tg.HapticFeedback.impactOccurred('light') : tg.HapticFeedback.selectionChanged(); } catch {} };
 
@@ -42,9 +42,18 @@ const stats = (a) => `<div class="stats">${a.map(([l, v]) => `<span>${l}<b>${v}<
 const vuoto = (t) => `<p class="vuoto">${t}</p>`;
 const base = () => S.base.strategie, tutte = () => [...S.base.strategie, ...S.lab];
 const pausa = (x) => x.vuole_salita && !S.mercato_sale;
-const resa = (x) => x.partita ? (x.vale / x.soldi - 1) * 100 : 0;
+const resa = (x) => x.partita ? (x.serie.at(-1)[1] / x.serie[0][1] - 1) * 100 : 0;
 const resaMercato = (x) => { const v = x.serie.at(-1); return (v[2] / x.serie[0][2] - 1) * 100; };
 
+/** A che punto e' una strategia del Lab nella strada verso il Base. */
+function passo(x) {
+  if (base().some((b) => b.nome === x.nome)) return 'Nel Base lavora con le stesse regole e meno soldi. Qui resta per confronto.';
+  if (x.stato !== 'attiva') return 'Non compra più.';
+  const c = S.consiglieri.find((y) => y.conto === x.id);
+  if (c) return `Prova un aiutante: ${c.finiti} consigli valutati su 20.`;
+  if (x.genere === 'AI') return `Per il Base servono 20 sedute e 15 operazioni. Fatte: ${x.sedute} e ${x.quante_chiuse}.`;
+  return { BASE: 'Ha il voto per il Base: aspetta un posto libero.', LAB: 'Buona per il Lab, il voto non basta ancora per il Base.', SCARTATA: 'All’ultimo esame non ha passato tutte le prove: si riprova domenica.' }[x.esame?.verdetto] ?? 'Si giudica dal vivo: il passato che abbiamo è troppo corto.';
+}
 function stato(x) {
   if (x.stato === 'spenta') return 'Spenta: ha perso troppo rispetto al mercato';
   if (x.stato === 'fermata') return 'Spenta';
@@ -169,10 +178,11 @@ function mini(v, h = 26, pagato = null, colore = 'var(--mk)') {
 const due = (a, b, c = '') => `<span class="e"><span class="t1 ${c}">${a}</span><span class="t2">${b}</span></span>`;
 const inMano = (x, k) => `<button class="row" data-titolo="${k}">${logo(x.s)}<span class="m"><span class="t1">${esc(x.n)}</span><span class="t2 n">${quante(num(x.q, x.q % 1 ? 2 : 0), 'azione', 'azioni').replace(/^1 azioni/, '1 azione')}, ${eur(x.v, 0)}</span></span><span class="mini">${mini(x.tr)}</span>${guarda === 'oggi' ? due(seur(x.oggi), pct(x.oggi / (x.v - x.oggi) * 100), col(x.oggi)) : due(seur(x.g), pct(x.p), col(x.g))}</button>`;
 const finita = (x) => `<div class="row">${logo(x.s)}<span class="m"><span class="t1">${esc(x.n)}</span><span class="t2">${gg(x.al)}, ${esc(x.perche)}</span></span>${due(seur(x.g), pct(x.p), col(x.g))}</div>`;
-function portafoglio(v, fondo) {
+function portafoglio(v, fondo, reso) {
+  const g = guarda === 'oggi' ? fondo * (S.spy_oggi ?? 0) / (100 + (S.spy_oggi ?? 0)) : reso;
   const righe = [...v].sort((a, b) => guarda === 'oggi' ? b.oggi - a.oggi : b.g - a.g).map((x) => { mano.push(x); return inMano(x, mano.length - 1); }).join('');
-  const sp = fondo > 1 ? `<div class="row">${logo('SPY')}<span class="m"><span class="t1">S&amp;P 500</span><span class="t2">I soldi che nessuno sta usando</span></span>${due(eur(fondo, 0), '', 'soft')}</div>` : '';
-  return card(`${h2('In portafoglio', v.length ? eur(v.reduce((s, x) => s + x.v, 0) + fondo, 0) : '')}${v.length ? `<div class="dentro">${seg('Guadagno', 'guarda', [['oggi', S.aperta ? 'Oggi' : 'Ultima seduta'], ['tutto', 'Dall’acquisto']], guarda)}</div>` : ''}${righe}${sp}${righe || sp ? '' : vuoto('Ancora niente.')}`, 'rows');
+  const sp = fondo > 1 ? `<div class="row">${logo('SPY')}<span class="m"><span class="t1">S&amp;P 500</span><span class="t2 n">Soldi fermi, ${eur(fondo, 0)}</span></span>${due(seur(g), guarda === 'oggi' ? pct(S.spy_oggi ?? 0) : pct(g / (fondo - g) * 100), col(g))}</div>` : '';
+  return card(`${h2('In portafoglio', v.length ? eur(v.reduce((s, x) => s + x.v, 0) + fondo, 0) : '')}${v.length || fondo > 1 ? `<div class="dentro">${seg('Guadagno', 'guarda', [['oggi', S.aperta ? 'Oggi' : 'Ultima seduta'], ['tutto', 'Dall’acquisto']], guarda)}</div>` : ''}${righe}${sp}${righe || sp ? '' : vuoto('Ancora niente.')}`, 'rows');
 }
 const operazioni = (x) => x.quante_chiuse ? card(`${h2('Operazioni chiuse', `<b class="${col(x.incassato)}">${seur(x.incassato)}</b>`)}${x.chiuse.map(finita).join('')}`, 'rows') : '';
 const riga = (x, go, k, sotto, dx = '', ico = '') => `<button class="row" data-go="${esc(go)}">${ico ? `<span class="ico ${k === 'AI' ? 'ai' : ''}">${svg(P[ico], 24, 1.6)}</span>` : ''}<span class="m"><span class="t1">${esc(x)}</span><span class="t2">${sotto}</span></span>${dx}${chev}</button>`;
@@ -191,6 +201,28 @@ function pronti(x) {
   return x.lista?.length ? `<section class="pronti"><div class="h"><h2>${pausa(x) ? 'Cosa comprerebbe adesso' : 'I primi in classifica'}</h2><span>Salita in 6 mesi</span></div>
 <div class="rail" data-rail="${esc(x.id)}" tabindex="0" aria-label="Titoli in classifica">${x.lista.map((t) => `<div class="tile"><span class="th">${logo(t.s, 's')}<span class="t1">${esc(t.n)}</span></span>${mini(t.tr, 40, null, 'var(--ink)')}<b class="n ${col(t.p, 1)}">${pct(t.p)}</b></div>`).join('')}</div></section>` : '';
 }
+/** I titoli che hanno mosso di piu' una strategia nel periodo, se si sa. */
+function mossi(x, tutto) {
+  const k = tutto || corto(x) ? 'g' : periodo === 'giorno' ? 'oggi' : '';
+  return k ? [...x.titoli].sort((a, b) => Math.abs(b[k]) - Math.abs(a[k])).slice(0, 2).map((t) => `${esc(t.n)} ${seur(t[k], 0)}`).join(', ') : '';
+}
+/** Ogni euro guadagnato ha una riga: la somma e' sempre il numero grande in alto. */
+function provenienza(b) {
+  const T = daDove === 'tutto', tot = nelPeriodo(b, T), dentro = base().filter((x) => x.partita), v = dentro.map((x) => ({ x, ...nelPeriodo(x, T) })).sort((a, c) => c.g - a.g);
+  const liberi = b.vale - dentro.reduce((s, x) => s + x.vale, 0), resto = tot.g - v.reduce((s, r) => s + r.g, 0);
+  const dal = tot.q === 'inizio' ? '' : tot.q === 'apertura' ? b.oggi.giorno : tot.q.slice(0, 10), spese = (b.spese ?? []).filter(([g]) => g >= dal).reduce((s, r) => s + r[1], 0);
+  const linea = T || corto(b) ? b.serie : punti(b, periodo), mercato = linea.length ? (linea.at(-1)[2] / linea[0][2] - 1) * linea[0][1] : 0, scelte = tot.g - mercato;
+  const max = Math.max(.01, Math.abs(resto), ...v.map((r) => Math.abs(r.g))), barra = (n) => `<span class="quanto"><i class="${n < 0 ? 'giu' : ''}" style="width:${(Math.abs(n) / max * 100).toFixed(1)}%"></i></span>`;
+  const pezzo = (n, sotto, g) => `<span class="m"><span class="t1">${n}</span><span class="t2">${sotto}</span>${barra(g)}</span><b class="n ${col(g)}">${seur(g)}</b>`;
+  const motivo = (x) => x.stato !== 'attiva' ? stato(x) : x.titoli.length ? mossi(x, T) || `${quante(x.titoli.length, 'titolo', 'titoli')} in mano` : pausa(x) ? 'In pausa: i suoi soldi sono sull’S&amp;P 500' : 'Aspetta: i suoi soldi sono sull’S&amp;P 500';
+  return card(`${h2('Da dove arriva', `<b class="n ${col(tot.g)}">${seur(tot.g)}</b>`)}
+${corto(b) ? '' : `<div class="dentro">${seg('Periodo del guadagno', 'dadove', [['periodo', maius(quantoFa(b))], ['tutto', 'Dall’inizio']], daDove)}</div>`}
+<p class="txt soft dentro">${Math.abs(tot.g) < .5 ? 'Per ora siamo in pari.' : `Con tutto sull’S&amp;P 500 sarebbero stati <b>${seur(mercato, 0)}</b>. Le scelte del desk hanno ${scelte < 0 ? 'tolto' : 'aggiunto'} <b class="${col(scelte, 0)}">${eur(Math.abs(scelte), 0)}</b>.`}</p>
+${v.map(({ x, g }) => `<button class="row" data-go="${esc(x.id)}">${pezzo(esc(x.nome), `${num(x.vale / b.vale * 100, 0)}% del Base. ${motivo(x)}`, g)}${chev}</button>`).join('')}
+${liberi > 1 ? `<div class="row">${pezzo('Soldi non assegnati', `${num(liberi / b.vale * 100, 0)}% del Base, sull’S&amp;P 500${spese ? `. Già tolti ${eur(-spese)} di abbonamento` : ''}`, resto)}<span class="chev"></span></div>` : ''}
+<button class="row" data-tab="lab"><span class="m"><span class="t1">In prova nel Lab</span><span class="t2">${quante(inProva().length, 'strategia', 'strategie')}. Posti nel Base: ${base().length} su ${b.posti}</span></span>${chev}</button>`, 'rows');
+}
+const inProva = () => S.lab.filter((x) => !base().some((b) => b.nome === x.nome));
 /** Dove sono i soldi del Base. */
 function dove(b) {
   const dentro = base().reduce((s, x) => s + (x.vale ?? 0), 0), titoli = b.titoli.reduce((s, t) => s + t.v, 0);
@@ -215,16 +247,26 @@ function bottone(azione, nome, testo, conferma) {
 }
 const freccia = (n) => zero(n, 2) ? '' : svg(n < 0 ? 'M6 9l6 6 6-6' : 'M6 15l6-6 6 6', 18, 2.600);
 const delta = (n, p, quando) => `<span class="delta ${col(n)}">${freccia(n)}<b>${seur(n)}</b>${p == null ? '' : `<span>${pct(p, 2)}</span>`}</span> <span class="sub">${quando}</span>`;
+/** Euro guadagnati da quel punto in poi: i soldi aggiunti alla strategia nel frattempo non contano. */
+function euro(x, q, da) {
+  const g = q === 'apertura' ? x.oggi.giorno : q.slice(0, 10), v = (x.aumenti ?? []).filter(([a]) => q === 'inizio' || (q.length === 10 ? g < a : g <= a));
+  return x.vale - da / v.reduce((s, a) => s * a[2], 1) - v.reduce((s, a) => s + a[1], 0);
+}
+/** Quanto ha fatto un conto nel periodo scelto, in euro e in percentuale. */
+function nelPeriodo(x, tutto) {
+  const [q, da] = (tutto || corto(x) ? x.serie : punti(x, periodo))[0] ?? x.serie[0];
+  return { g: euro(x, q, da), p: (x.vale / da - 1) * 100, q, da };
+}
 function testaConto(x, id, titolo) {
-  const da = punti(x, periodo)[0]?.[1] ?? x.soldi, g = x.vale - da, tot = x.vale - x.soldi;
-  return `<div class="top eroe"><h1 class="q">${titolo}</h1>${grande(id, x.vale)}<p class="n">${delta(g, g / da * 100, quantoFa(x))}</p>${Math.abs(tot - g) < .01 ? '' : `<p class="n small">${seur(tot)} dall’inizio</p>`}</div>`;
+  const { g, p } = nelPeriodo(x), tot = x.vale - x.soldi;
+  return `<div class="top eroe"><h1 class="q">${titolo}</h1>${grande(id, x.vale)}<p class="n">${delta(g, p, quantoFa(x))}</p>${Math.abs(tot - g) < .01 ? '' : `<p class="n small">${seur(tot)} dall’inizio</p>`}</div>`;
 }
 
-/** La classifica del mattino: dieci titoli che andranno meglio della media, dieci peggio. Non muove soldi, misura la testa dell'AI. */
+/** La classifica del mattino: dieci titoli che andranno meglio della media, dieci peggio. Misura la testa dell'AI e muove il suo portafoglio di prova. */
 function bravo(corta) {
   const b = S.bravura; if (!b) return '';
   const r = b.sedute['5'], c = b.solo_seguendo_chi_sale['5'], presto = r && r.mattine < 20, p = (n) => `${pct(n, 2)}`;
-  const testo = !b.mattine ? 'Da domani ogni mattina sceglie dieci titoli che secondo lei andranno meglio della media e dieci che andranno peggio. Senza soldi: serve a vedere se sa scegliere, e cosa le riesce.'
+  const testo = !b.mattine ? 'Da domani ogni mattina sceglie dieci titoli che secondo lei andranno meglio della media e dieci che andranno peggio. Nel Lab un portafoglio di prova compra i suoi preferiti, e qui vedi se sa scegliere.'
     : !r ? `${quante(b.mattine, 'mattina raccolta', 'mattine raccolte')}. Il primo risultato arriva dopo cinque sedute di Borsa.`
     : `I titoli che preferisce hanno fatto <b class="${col(r.distacco)}">${p(r.distacco)}</b> rispetto a quelli che scarta, in cinque sedute. ${presto ? `È presto per fidarsi: ${r.mattine} mattine su 20.` : ''}`;
   if (corta) return card(`${h2('L’AI sa scegliere?', r ? `${r.mattine_giuste} mattine giuste su ${r.mattine}` : '')}<p class="txt soft">${testo}</p>${b.mattine ? '<button class="btn" data-go="capo">Vedi cosa le riesce</button>' : ''}`);
@@ -240,40 +282,45 @@ const vista = {
     return `${b.partito ? testaConto(b, 'base', 'Valore del Base') : `<div class="top eroe"><h1 class="q">Valore del Base</h1>${grande('base', b.vale)}<p class="sub">Soldi finti, pronti a partire</p></div>`}
 <section class="scena">${eroe(b, 'base', 'Base')}</section>
 ${b.stop_base ? card(`<h2>Il Base è fermo</h2><p class="txt">Ha perso il 20% dal suo massimo. Non compra più finché non decidi tu.</p>${bottone('riparti', 'Base', 'Riparti', 'Sì, riparti')}`) : ''}
-${base().filter((x) => !x.partita).map((x) => card(x.stato === 'fermata' ? `<p class="txt">Hai bloccato «${esc(x.nome)}»: non entra nel Base.</p>${bottone('sblocca', x.nome, 'Falla entrare', 'Sì, falla entrare')}` : `<p class="txt">«${esc(x.nome)}» ha superato l’esame. ${maius(giorno(x.dal))} entra nel Base con ${eur(b.vale * .2, 0)}.</p>${bottone('blocca', x.nome, 'Blocca l’ingresso', 'Sì, bloccala')}`)).join('')}
-${card(`${h2('Strategie al lavoro')}${base().map((x) => riga(x.nome, x.id, x.genere, inBreve(x), guad(x))).join('') || vuoto('Nessuna ancora.')}`, 'rows')}
-${b.partito ? (b.titoli.length ? portafoglio(b.titoli, b.fondo) : '') : ''}
+${base().filter((x) => !x.partita).map((x) => card(x.stato === 'fermata' ? `<p class="txt">Hai bloccato «${esc(x.nome)}»: non entra nel Base.</p>${bottone('sblocca', x.nome, 'Falla entrare', 'Sì, falla entrare')}` : `<p class="txt">«${esc(x.nome)}» ha superato l’esame. ${maius(giorno(x.dal))} entra nel Base con ${eur(b.vale * b.peso, 0)}.</p>${bottone('blocca', x.nome, 'Blocca l’ingresso', 'Sì, bloccala')}`)).join('')}
+${base().some((x) => x.partita && x.sale) ? card(`<h2>${maius(giornoDi(base().find((x) => x.sale).sale + 'T15:30'))} le strategie crescono</h2><p class="txt soft">Passano al ${num(b.peso * 100, 0)}% del Base a testa, come hai scelto. All’apertura comprano altre azioni dei titoli che hanno già.</p>`) : ''}
+${b.partito ? provenienza(b) : card(`${h2('Strategie al lavoro')}${base().map((x) => riga(x.nome, x.id, x.genere, inBreve(x), '')).join('') || vuoto('Nessuna ancora.')}`, 'rows')}
+${b.partito ? (b.titoli.length ? portafoglio(b.titoli, b.fondo, b.fondo_g) : '') : ''}
 ${cerca ? semaforo() + pronti(cerca) : ''}
 ${b.partito ? dove(b) + rischio(b) : ''}${operazioni(b)}
 ${S.scalable || S.scalable_bot ? card(`<h2>Prezzi di Scalable</h2><p class="txt soft">${S.scalable && D(S.scalable) > new Date() ? `Accesso valido fino a ${giorno(S.scalable)}, ore ${ore(S.scalable)}.` : 'L’accesso è scaduto: va rinnovato.'}</p>${/^\w{5,32}$/.test(S.scalable_bot ?? '') ? `<a class="btn" data-tg href="https://t.me/${S.scalable_bot}?start=rinnova">Rinnova l’accesso</a>` : ''}`) : ''}
 <p class="small fondo">Soldi finti, prezzi veri.</p>`;
   },
   lab() {
-    const nel = base().map((x) => x.nome), dopo = epoca !== 'vivo', t = S.lab.map((x) => x.passato?.tutto).filter(Boolean), tanti = t.length ? Math.max(...t.map(anni)) : 10;
-    const fine = (x) => dopo ? x.passato?.[epoca]?.at(-1) : (x.titoli.length || x.quante_chiuse) && ['', resa(x), resaMercato(x)], meglio = (x) => fine(x)[1] - fine(x)[2];
-    const v = S.lab.filter(fine).sort((a, b) => meglio(b) - meglio(a)), altre = S.lab.filter((x) => !fine(x));
+    const dopo = epoca !== 'vivo', t = S.lab.map((x) => x.passato?.tutto).filter(Boolean), tanti = t.length ? Math.max(...t.map(anni)) : 10, nel = (x) => base().some((b) => b.nome === x.nome);
+    const fine = (x) => dopo ? x.passato?.[epoca]?.at(-1) : x.partita && ['', resa(x), resaMercato(x)], meglio = (x) => fine(x) ? fine(x)[1] - fine(x)[2] : -999;
+    const max = Math.max(1, ...S.lab.filter(fine).map((x) => Math.abs(meglio(x))));
     const scheda = (x) => {
-      const f = fine(x), linea = dopo ? x.passato[epoca] : punti(x, 'mese'), e = x.esame, corta = epoca === 'tutto' && anni(linea) < tanti;
-      return `<button class="lab" data-go="${esc(x.id)}"><span class="lt"><span>${esc(x.nome)}</span>${nel.includes(x.nome) ? '<span class="tag">Nel Base</span>' : ''}${x.genere === 'AI' ? tag('AI') : ''}</span>
-${scintilla(linea, 64)}
-<span class="lp"><span><b class="n ${col(f[1], 1)}">${pct(f[1])}</b><span class="small">${!dopo ? 'dal vivo' : epoca === 'anno' ? 'in un anno' : `in ${quante(anni(linea), 'anno', 'anni')}`}</span></span><span class="dx"><b class="n soft">${pct(f[2])}</b><span class="small">mercato</span></span></span>
-<span class="lf">${dopo ? '' : loghi(x.titoli.map((t) => t.s))}<span class="small">${!dopo ? inBreve(x) : corta ? 'Prova più corta: i dati partono dopo' : e?.calo ? `Calo peggiore −${num(e.calo, 0)}%, ${e.anni_buoni} anni buoni su ${e.anni_tot}` : ''}</span>${chev}</span></button>`;
+      const f = fine(x), m = meglio(x), linea = f && (dopo ? x.passato[epoca] : punti(x, 'mese')), mossa = !dopo && (x.titoli.length || x.quante_chiuse);
+      return `<button class="lab" data-go="${esc(x.id)}"><span class="lt"><span>${esc(x.nome)}</span>${x.genere === 'AI' ? tag('AI') : ''}${chev}</span>
+${x.quando ? `<span class="small">Lavora quando ${esc(x.quando)}</span>` : ''}
+${f && (dopo || mossa) ? `${scintilla(linea, 56)}
+<span class="gara"><span class="asse"><i class="${m < 0 ? 'giu' : ''}" style="width:${(Math.abs(m) / max * 50).toFixed(1)}%"></i></span><span class="lp"><span><b class="n ${col(f[1], 1)}">${pct(f[1])}</b><span class="small">${!dopo ? 'dall’inizio' : epoca === 'anno' ? 'in un anno' : `in ${quante(anni(linea), 'anno', 'anni')}`}</span></span><span class="dx"><b class="n ${col(m, 1)}">${pct(m)}</b><span class="small">rispetto al mercato</span></span></span></span>` : ''}
+<span class="lf">${dopo ? '' : loghi(x.titoli.map((t) => t.s))}<span class="small">${dopo ? (f ? x.esame?.calo ? `Calo peggiore −${num(x.esame.calo, 0)}%, ${x.esame.anni_buoni} anni buoni su ${x.esame.anni_tot}` : '' : x.genere === 'AI' ? 'L’AI il passato lo sa già: non varrebbe' : 'Non si può simulare') : inBreve(x)}</span></span>
+${dopo || nel(x) ? '' : `<span class="passo small">${passo(x)}</span>`}</button>`;
     };
-    return `${top(`${['', 'Una strategia', 'Due strategie', 'Tre strategie', 'Quattro strategie', 'Cinque strategie', 'Sei strategie'][S.lab.length] ?? S.lab.length + ' strategie'} in gara`, dopo ? 'Simulazione: come sarebbero andate con le stesse regole, costi compresi. Il passato non garantisce il futuro.' : 'Ognuna ha 10.000 € finti suoi. Chi va meglio entra nel Base.')}
+    const ferme = (v) => v.length ? card(`${h2('Aspettano il momento giusto')}${v.map((x) => `<button class="row" data-go="${esc(x.id)}"><span class="m"><span class="t1">${esc(x.nome)}</span><span class="t2">${farebbe(x) || !x.quando || !x.partita || x.stato !== 'attiva' ? inBreve(x) : `Compra quando ${esc(x.quando)}`}</span><span class="t2">${passo(x)}</span></span>${x.genere === 'AI' ? tag('AI') : ''}${chev}</button>`).join('')}`, 'rows') : '';
+    const ordina = (v) => [...v].sort((a, b) => !dopo && (b.titoli.length > 0) - (a.titoli.length > 0) || meglio(b) - meglio(a)), prove = ordina(inProva());
+    return `${top('Il Lab', dopo ? 'Simulazione: come sarebbero andate con le stesse regole, costi compresi. Il passato non garantisce il futuro.' : 'Ogni strategia si prova qui con 10.000 € finti suoi. Chi supera l’esame passa nel Base, quando c’è posto.')}
 ${seg('Cosa guardare', 'epoca', [['vivo', 'Dal vivo'], ['anno', '1 anno'], ['tutto', `${tanti} anni`]], epoca)}
-${v.map(scheda).join('')}
-${altre.length ? card(`${h2(dopo ? 'Solo dal vivo' : 'In attesa', dopo ? '' : controllo())}${dopo ? '' : '<p class="small sotto">Finché aspettano, i loro soldi stanno sull’S&amp;P 500.</p>'}${altre.map((x) => riga(x.nome, x.id, x.genere, !dopo ? inBreve(x) : x.genere === 'AI' ? 'L’AI il passato lo sa già: non varrebbe' : 'Non si può simulare', dopo ? '' : guad(x))).join('')}`, 'rows') : ''}`;
+<div class="sez"><h2>Già nel Base</h2><span class="small">${base().length} posti occupati su ${S.base.posti}</span></div>
+<p class="small dentro-lab">Qui continuano con 10.000 €, per confronto. Nel Base seguono le stesse regole.</p>
+${ordina(S.lab.filter(nel)).map(scheda).join('')}
+<div class="sez"><h2>In prova</h2><span class="small">${quante(prove.length, 'strategia', 'strategie')}</span></div>
+${dopo ? prove.map(scheda).join('') : prove.filter((x) => x.titoli.length || x.quante_chiuse).map(scheda).join('') + ferme(prove.filter((x) => !x.titoli.length && !x.quante_chiuse))}`;
   },
   squadra() {
     const ai = S.consiglieri.map((c) => riga(c.nome, 'cons:' + c.nome, 'AI', c.finiti ? `${c.finiti} consigli su 20 valutati` : 'Aspetta il primo acquisto da giudicare', c.finiti ? due(pct(c.effetto), '', col(c.effetto, 1)) : '', 'cons'));
     const p = prossimo(), poi = (S.prossimi ?? []).filter((x) => D(x.q) > Date.now() && x !== p).slice(0, 2);
-    const str = (x) => riga(x.nome, x.id, x.genere, x.genere === 'AI' && x.nome !== 'Le scelte del Capo' ? stato(x) : x.genere === 'AI' ? turno() : inBreve(x), guad(x), x.genere === 'AI' ? 'capo' : 'base');
-    return `${top('La squadra', 'In giallo chi usa l’AI: lavora a orari fissi. Gli altri seguono regole e controllano i prezzi di continuo.')}
+    return `${top('La squadra', 'Chi fa funzionare il desk. In giallo chi usa l’AI, gli altri seguono regole fisse.')}
 ${p || S.lavora ? card(`<h2>${S.lavora ? 'L’AI sta lavorando' : S.freno ? 'L’AI è in pausa' : 'Prossimo giro dell’AI'}</h2>${!S.lavora && S.freno ? `<p class="txt soft">${ferma()}. Stop, limiti e strategie a regole vanno avanti lo stesso.</p>` : S.lavora ? '<p class="txt soft">Sta leggendo notizie e prezzi. Tra qualche minuto ti scrive cosa ha deciso.</p>' : `<p class="fra n">${tra(p.q)}</p><p class="txt soft">${maius(giornoDi(p.q))} alle ${ore(p.q)}, ${GIRI[p.t][0].toLowerCase() + GIRI[p.t].slice(1)}. Se un titolo in mano si muove di oltre il 6%, parte subito.</p>`}${poi.map((x) => kv(GIRI[x.t], `${giornoDi(x.q)}, ${ore(x.q)}`)).join('')}${S.quota == null ? '' : kv('Quota Claude', `${num(S.quota, 0)}%${S.quota_riparte ? ` <span class="sub">si azzera ${giornoDi(S.quota_riparte)}, ${ore(S.quota_riparte)}</span>` : ''}`)}`) : ''}
 ${bravo(true)}
-${card(`${h2('Comandano e controllano')}${riga('Capo', 'capo', 'AI', turno(), '', 'capo')}${riga('Guardiano', 'guardiano', 'Regole', S.aperta ? 'Controlla stop e limiti ogni pochi secondi' : 'Riparte quando apre la Borsa', '', 'guardiano')}${riga('Officina', 'officina', 'Regole', 'Esamina le idee nuove, ogni giorno', '', 'officina')}`, 'rows')}
-${card(`${h2('Comprano nel Base', controllo())}${base().map(str).join('') || vuoto('Nessuna ancora.')}`, 'rows')}
-${card(`${h2('In prova nel Lab')}${S.lab.filter((x) => !S.consiglieri.some((c) => c.conto === x.id)).map(str).join('')}${ai.join('')}`, 'rows')}`;
+${card(`${h2('Chi lavora')}${riga('Capo', 'capo', 'AI', turno(), '', 'capo')}${riga('Guardiano', 'guardiano', 'Regole', S.aperta ? 'Controlla stop e limiti ogni pochi secondi' : 'Riparte quando apre la Borsa', '', 'guardiano')}${riga('Officina', 'officina', 'Regole', 'Esamina le idee nuove, ogni giorno', '', 'officina')}${ai.join('')}`, 'rows')}`;
   },
   diario() {
     const p = S.previsioni, t = { mattina: 'Mattina', piano: 'Prima della Borsa', chiusura: 'Sera', sveglia: 'Sveglia', domenica: 'Domenica', ricerca: 'Ricerca del giorno' };
@@ -297,7 +344,7 @@ ${fogli[foglio]()}`;
   },
 };
 
-const testa = (n, k, cosa) => `<div class="top"><button class="back" data-go="">${svg('M15 5l-7 7 7 7', 18, 2.4)}Indietro</button><h1>${esc(n)}</h1><p>${esc(cosa)}</p></div>`;
+const testa = (n, k, cosa, dove = '') => `<div class="top"><button class="back" data-go="">${svg('M15 5l-7 7 7 7', 18, 2.4)}Indietro</button><h1>${esc(n)}</h1><p>${dove ? `<b>${dove}.</b> ` : ''}${esc(cosa)}</p></div>`;
 const come = (x) => x.come.perche ? card(h2('Come ragiona', x.genere === 'AI' ? tag('AI') : '') + [['Compra quando', x.come.compra === x.come.vende ? '' : x.come.compra], ['Vende quando', x.come.compra === x.come.vende ? '' : x.come.vende], ['Perché dovrebbe funzionare', x.come.perche]].filter((y) => y[1]).map(([a, b]) => `<div><p class="small">${a}</p><p class="txt">${esc(maius(b))}</p></div>`).join('')) : '';
 /** Il passato simulato e l'esame, insieme: sono la stessa prova. */
 function indietro(x) {
@@ -308,18 +355,24 @@ ${t ? `${grafico(id, x.passato[k], 'Strategia', 'S&amp;P 500', pct, 180)}${seg('
 <p class="small nota">Simulazione con le stesse regole, costi compresi. Il passato non garantisce il futuro.</p>
 ${e ? kv('Voto dell’esame', `${num(e.voto, 0)} su 100`) + kv('In più del mercato, all’anno', pct(e.tutto), col(e.tutto)) + kv('Anni buoni', `${e.anni_buoni} su ${e.anni_tot}`) + kv('Calo peggiore', '−' + num(e.calo, 0) + '%') : ''}`);
 }
+function altrove(x) {
+  const y = tutte().find((z) => z.nome === x.nome && z.id !== x.id), qui = x.gruppo === 'base';
+  if (!y) return qui || passo(x).startsWith('Per il Base') ? '' : card(`<h2>La strada per il Base</h2><p class="txt soft">${passo(x)}</p>`);
+  return card(`${h2(qui ? 'La stessa strategia nel Lab' : 'La stessa strategia nel Base')}<p class="small sotto">Stesse regole, soldi diversi. Nel Base compra meno azioni e solo intere, quindi i numeri non sono uguali.</p>${riga(qui ? 'Nel Lab' : 'Nel Base', y.id, y.genere, qui ? '10.000 € finti per provarla' : `${num(y.vale / S.base.vale * 100, 0)}% del Base`, guad(y))}`, 'rows');
+}
 function strategia(x) {
-  return `${testa(x.nome, x.genere, x.cosa)}
+  return `${testa(x.nome, x.genere, x.cosa, x.gruppo === 'base' ? 'Nel Base' : 'Nel Lab')}
 ${x.partita ? testaConto(x, x.id, 'Vale adesso').replaceAll('h1', 'h2') : `<div class="top"><p>${stato(x)}.</p></div>`}
 ${x.partita ? `<section class="scena">${eroe(x, x.id, 'Strategia')}</section>` : ''}
 ${x.farebbe ? card(`${h2('Se la Borsa chiudesse adesso')}<p class="txt">${farebbe(x) ? esc(maius(farebbe(x, true))) + '.' : 'Non farebbe niente.'}</p><p class="small nota">Decide la sera e compra la mattina dopo: in dieci anni, comprare subito ha reso meno.</p><p class="small">${controllo()}</p>`) : ''}
 ${x.domani.length ? card(`<h2>Alla prossima apertura</h2><p class="txt">${esc(maius(x.domani.map(([z, n]) => `${z} ${n}`).join(', ')))}.</p>`) : ''}
-${x.titoli.length ? portafoglio(x.titoli, x.fondo) : ''}
+${x.titoli.length ? portafoglio(x.titoli, x.fondo, x.fondo_g) : ''}
 ${x.vuole_salita && x.stato === 'attiva' ? semaforo() : ''}${pronti(x)}
 ${x.note.length ? card(h2('Cosa ha deciso') + x.note.map(([q, t]) => `<div class="giro"><span class="n">${gg(q)}</span><span class="txt">${esc(t)}</span></div>`).join('')) : ''}
+${altrove(x)}
 ${indietro(x)}
 ${x.sedute ? card(stats([['Calo massimo', giu(x.calo)], ['Chiuse bene', x.quante_chiuse ? `${x.bene} su ${x.quante_chiuse}` : '–'], ['Sedute', x.sedute]])) : ''}
-${x.partita && !x.titoli.length ? portafoglio([], x.fondo) : ''}${operazioni(x)}
+${x.partita && !x.titoli.length ? portafoglio([], x.fondo, x.fondo_g) : ''}${operazioni(x)}
 ${come(x)}${x.gruppo === 'base' && x.partita && x.stato === 'attiva' ? card(`<p class="txt">Vuoi toglierla dal Base? Vende tutto e i soldi vanno sull’S&amp;P 500.</p>${bottone('blocca', x.nome, 'Spegni', 'Sì, spegnila')}`) : ''}`;
 }
 const atto = (g, t, r = '') => `<div class="giro"><span class="n">${gg(g)}</span><span style="display:flex;gap:12px"><span class="txt" style="flex:1">${t}</span>${r}</span></div>`;
@@ -417,6 +470,7 @@ document.addEventListener('click', async (e) => {
   else if ('guarda' in d) { tocco(); guarda = d.guarda; mostra(); }
   else if ('leggi' in d) { tocco(); letti.add(d.leggi); mostra(); }
   else if ('foglio' in d) { tocco(); foglio = d.foglio; mostra(); }
+  else if ('dadove' in d) { tocco(); daDove = d.dadove; mostra(); }
   else if ('epoca' in d) { tocco(); epoca = d.epoca; mostra(); }
   else if ('arco' in d) { tocco(); archi.set(d.di, d.arco); mostra(); disegna(true); }
   else if ('titolo' in d) { tocco(true); apri(mano[+d.titolo]); }

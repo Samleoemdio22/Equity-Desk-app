@@ -3,6 +3,7 @@
 const $ = (q) => document.querySelector(q), tg = window.Telegram?.WebApp;
 let S = null, impronta = '', tab = 'base', page = null, manda = null, sicuro = null, mano = [], contatore = 0, periodo = 'giorno', guarda = 'oggi', foglio = 'giri', letti = new Set(), epoca = 'vivo', daDove = 'periodo', forma = 'mappa', dito = false, arretrato = false;
 const serie = new Map(), archi = new Map(), prima = new Map(), attesa = {};
+let esito = null;  // l'ora dell'ultimo esito di comando già visto; null finché non arrivano dati vivi
 const tocco = (forte) => { if (tg?.initData) try { forte ? tg.HapticFeedback.impactOccurred('light') : tg.HapticFeedback.selectionChanged(); } catch {} };
 
 // ---- testo e numeri
@@ -249,7 +250,7 @@ function rischio(b) {
 function bottone(azione, nome, testo, conferma) {
   const k = azione + nome;
   if (!manda) return `<p class="small">Puoi scriverlo al bot: «${azione} ${esc(nome)}».</p>`;
-  if (attesa[k] > Date.now()) return '<button class="btn" disabled>Ricevuto, un momento…</button>';
+  if (attesa[k] > Date.now()) return '<button class="btn" disabled>Mandato, aspetto la risposta…</button>';
   return `<button class="btn ${sicuro === k ? 'w' : ''}" data-cmd="${esc(azione)}" data-nome="${esc(nome)}">${sicuro === k ? conferma : testo}</button>`;
 }
 const freccia = (n) => zero(n, 2) ? '' : svg(n < 0 ? 'M6 9l6 6 6-6' : 'M6 15l6-6 6 6', 18, 2.600);
@@ -307,7 +308,7 @@ ${b.partito ? provenienza(b) : card(`${h2('Strategie al lavoro')}${base().map((x
 ${b.partito ? (b.titoli.length ? portafoglio(b.titoli, b.fondo, b.fondo_g) : '') : ''}
 ${cerca ? semaforo() + pronti(cerca) : ''}
 ${b.partito ? rischio(b) : ''}${operazioni(b)}
-${S.scalable || S.scalable_bot ? card(`<h2>Prezzi di Scalable</h2><p class="txt soft">${S.scalable && D(S.scalable) > new Date() ? `Accesso valido fino a ${giorno(S.scalable)}, ore ${ore(S.scalable)}.` : 'L’accesso è scaduto: va rinnovato.'}</p>${/^\w{5,32}$/.test(S.scalable_bot ?? '') ? `<a class="btn" data-tg href="https://t.me/${S.scalable_bot}?start=rinnova">Rinnova l’accesso</a>` : ''}`) : ''}
+${S.scalable || S.scalable_bot ? card(`<h2>Prezzi di Scalable</h2><p class="txt soft">${S.scalable_vivo === false ? 'L’accesso non funziona: le ultime letture dei prezzi sono fallite. Va rinnovato.' : S.scalable && D(S.scalable) > new Date() ? `Accesso valido fino a ${giorno(S.scalable)}, ore ${ore(S.scalable)}.` : 'L’accesso è scaduto: va rinnovato.'}</p>${/^\w{5,32}$/.test(S.scalable_bot ?? '') ? `<a class="btn" data-tg href="https://t.me/${S.scalable_bot}?start=rinnova">Rinnova l’accesso</a>` : ''}`) : ''}
 <p class="small fondo">Soldi finti, prezzi veri.</p>`;
   },
   lab() {
@@ -467,11 +468,15 @@ function mostra(nuova) {
   tg?.BackButton?.[page ? 'show' : 'hide']?.();
   const f = $('.campo'); tg?.setHeaderColor?.(!f ? '#0b0b0d' : f.classList.contains('su') ? '#0d3d2b' : f.classList.contains('giu') ? '#4d1f19' : '#1c1c20');
 }
+const avvisa = (t) => (tg?.showAlert ? tg.showAlert.bind(tg) : alert)(t);
+/** In alto a destra: la Borsa, oppure di quando sono i dati se non sono di adesso. L'età è quella del calcolo (letto_at), non dell'ultima spedizione. */
 function quando() {
   if (!S) return;
-  const min = Math.round((Date.now() / 1000 - S.relay_at) / 60), o = $('#ora'), fermo = min >= 5 && !S.cache;
-  o.className = S.aperta && !fermo && !S.cache ? 'viva' : '';
-  o.innerHTML = S.cache ? 'Aggiorno…' : fermo ? `Fermo da ${min < 90 ? min + ' minuti' : Math.round(min / 60) + ' ore'}` : `${S.aperta ? 'Borsa aperta' : 'Borsa chiusa'}${S.spy_oggi == null ? '' : ` <b class="n ${col(S.spy_oggi, 1)}">${pct(S.spy_oggi)}</b>`}`;
+  const min = Math.max(1, Math.round((Date.now() / 1000 - Math.min(S.relay_at, S.letto_at ?? S.relay_at)) / 60)), o = $('#ora');
+  const vecchi = S.cache ? performance.now() > 20000 : min >= 5;  // dati salvati sul telefono e ancora nessuna risposta, oppure il desk non calcola da cinque minuti
+  o.className = S.aperta && !vecchi && !S.cache ? 'viva' : '';
+  o.innerHTML = vecchi ? `Dati di ${min < 90 ? min + ' min' : min < 2160 ? Math.round(min / 60) + ' ore' : Math.round(min / 1440) + ' giorni'} fa` : S.cache ? 'Aggiorno…' : `${S.aperta ? 'Borsa aperta' : 'Borsa chiusa'}${S.spy_oggi == null ? '' : ` <b class="n ${col(S.spy_oggi, 1)}">${pct(S.spy_oggi)}</b>`}`;
+  $('#riprova').hidden = !vecchi;
 }
 document.addEventListener('click', async (e) => {
   const a = e.target.closest('a[data-tg]');
@@ -492,11 +497,16 @@ document.addEventListener('click', async (e) => {
   else if ('arco' in d) { tocco(); archi.set(d.di, d.arco); mostra(); disegna(true); }
   else if ('titolo' in d) { tocco(true); apri(mano[+d.titolo]); }
   else if ('chiudi' in d) $('#sheet').close();
+  else if ('riprova' in d) location.reload();
   else if ('cmd' in d) {
-    const k = d.cmd + d.nome;
+    const azione = d.cmd, nome = d.nome, k = azione + nome;  // letti subito: dopo mostra() il bottone è ridisegnato e non li ha più (il comando partiva vuoto e il desk lo scartava)
     if (sicuro !== k) { sicuro = k; return mostra(); }
     sicuro = null; attesa[k] = Date.now() + 60000; mostra();
-    try { await manda(d.cmd, d.nome); } catch { delete attesa[k]; mostra(); (tg?.showAlert ? tg.showAlert.bind(tg) : alert)('Non è partito. Chiudi e riapri l’app dal bot, poi riprova.'); }
+    try { await manda(azione, nome); } catch { delete attesa[k]; mostra(); avvisa('Non è partito. Chiudi e riapri l’app dal bot, poi riprova.'); return; }
+    setTimeout(() => {  // l'esito arriva coi dati (Desk.ricevi); se dopo un minuto non c'è, lo si dice invece di far finta di niente
+      if (!attesa[k]) return;
+      delete attesa[k]; impronta = ''; mostra(); avvisa('Il desk non ha risposto: non so se il comando è arrivato. Controlla se la strategia è cambiata, altrimenti riprova.');
+    }, 60000);
   }
 });
 document.addEventListener('error', (e) => { const s = e.target.closest?.('.logo'); if (s) s.textContent = s.dataset.s; }, true);
@@ -508,12 +518,21 @@ addEventListener('pointerdown', () => { dito = true; }, { passive: true });
 for (const e of ['pointerup', 'pointercancel']) addEventListener(e, () => { dito = false; if (arretrato) setTimeout(() => { arretrato = false; mostra(); }, 80); }, { passive: true });
 window.Desk = {
   ricevi(s, cache = false) {
-    const primo = !S, f = JSON.stringify({ ...s, relay_at: 0, visto: 0 }); S = { ...s, cache };
+    const primo = !S, f = JSON.stringify({ ...s, relay_at: 0, letto_at: 0, visto: 0 }); S = { ...s, cache };
+    if (!cache) {  // com'è finito il comando mandato da qui: lo dice il desk, una volta sola
+      const q = s.esito?.q ?? 0, mio = esito !== null && q > esito && Object.keys(attesa).length; esito = q;
+      if (mio) { for (const k in attesa) delete attesa[k]; impronta = ''; avvisa(s.esito.t); }
+    }
     if (f === impronta || $('#sheet').open || sicuro !== null) { quando(); return; }  // niente di nuovo, o l'utente sta guardando una scheda
     impronta = f; if (dito && !primo) { arretrato = true; return; }  // col dito sul grafico non si cambia niente sotto
     mostra(primo);
   },
   comandi(f) { const c = !manda !== !f; manda = f; if (c && S && !$('#sheet').open) mostra(); },
-  avviso(t) { if (!S && $('#attesa')) $('#attesa').textContent = t; },
+  avviso(t, riprova = false) {
+    if (S) return quando();  // ci sono già i dati salvati sul telefono: l'intestazione dice di quando sono
+    if (!$('#attesa')) return;
+    $('#attesa').textContent = t;
+    if (riprova && !$('main [data-riprova]')) $('#attesa').insertAdjacentHTML('afterend', '<button class="btn" data-riprova>Riprova</button>');
+  },
 };
 })();

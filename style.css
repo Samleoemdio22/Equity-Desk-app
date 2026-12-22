@@ -9,7 +9,8 @@ button{font:inherit;color:inherit;background:none;border:0;padding:0;margin:0;te
 b{font-weight:600}
 .shell{max-width:520px;margin:0 auto;min-height:100vh;min-height:100dvh;padding-bottom:calc(96px + env(safe-area-inset-bottom))}
 header{position:relative;z-index:1;height:52px;padding:0 20px;display:flex;align-items:center;gap:10px;font-weight:600;font-size:15px}
-#ora{margin-left:auto;font-size:13px;font-weight:400;color:var(--sub);font-variant-numeric:tabular-nums}
+#ora{margin-left:auto;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font-size:13px;font-weight:400;color:var(--sub);font-variant-numeric:tabular-nums}
+.riprova{flex:none;min-height:44px;padding:0 2px;font-size:13px;font-weight:600;white-space:nowrap;text-decoration:underline;text-decoration-color:var(--sub);text-underline-offset:3px}
 #ora b{margin-left:4px}
 .viva::before{content:"";display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--pos);margin-right:7px;vertical-align:1px}
 main{padding:0 16px 20px;display:flex;flex-direction:column;gap:14px}

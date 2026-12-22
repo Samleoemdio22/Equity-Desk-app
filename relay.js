@@ -16,7 +16,8 @@ async function arriva(b) {
   } catch {}
 }
 async function comando(azione, nome) {
-  if (!client?.connected || !tg?.initData) throw new Error();
+  // la firma di Telegram vale un'ora dall'apertura dell'app: oltre, il desk scarterebbe il comando in silenzio
+  if (!client?.connected || !tg?.initData || Date.now() / 1000 - (tg.initDataUnsafe?.auth_date ?? 0) > 3300) throw new Error();
   const iv = crypto.getRandomValues(new Uint8Array(12));
   const c = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv, additionalData: B }, aes, enc.encode(JSON.stringify({ azione, nome, scade: Math.floor(Date.now() / 1000) + 60, init: tg.initData }))));
   const m = new Uint8Array(12 + c.length); m.set(iv); m.set(c, 12);
@@ -34,7 +35,7 @@ async function parti() {
   client.on('message', (n, b) => arriva(b));
   client.on('close', () => Desk.comandi(null));
   client.on('error', () => {});
-  setTimeout(() => Desk.avviso('Non arrivano dati. Riprova tra un minuto.'), 20000);
+  setTimeout(() => Desk.avviso('Non arrivano dati: il desk non risponde, o la rete è lenta.', true), 20000);
 }
 parti().catch(() => Desk.avviso('Non riesco ad aprire il desk. Chiudi e riapri l’app dal bot.'));
 })();

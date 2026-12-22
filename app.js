@@ -52,7 +52,7 @@ function passo(x) {
   if (x.stato !== 'attiva') return 'Non compra più.';
   const c = S.consiglieri.find((y) => y.conto === x.id);
   if (c) return `Prova un aiutante: ${c.finiti} consigli valutati su 20.`;
-  if (x.genere === 'AI') return `Per il Base servono 20 sedute e 15 operazioni. Fatte: ${x.sedute} e ${x.quante_chiuse}.`;
+  if (x.genere === 'AI') return `Prova tecnica: ${x.sedute} sedute su 20 e ${x.quante_chiuse} operazioni su 15. Dice che funziona, non che è brava.`;
   return { BASE: 'Ha il voto per il Base: aspetta un posto libero.', LAB: 'Buona per il Lab, il voto non basta ancora per il Base.', SCARTATA: 'All’ultimo esame non ha passato tutte le prove: si riprova domenica.' }[x.esame?.verdetto] ?? 'Si giudica dal vivo: il passato che abbiamo è troppo corto.';
 }
 function stato(x) {

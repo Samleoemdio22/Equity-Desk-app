@@ -112,9 +112,9 @@
     /* la mossa in dollari di un periodo (a.cu, fatto come a.c): si legge dove quella in euro manca, con la parola «in dollari», e non entra in nessun conto in euro */
     const mUsd = (a, k) => a.mossa(k) == null && a.cu ? a.cu['gsmta'.indexOf(k)] ?? null : null, vista = (a, k) => a.mossa(k) ?? mUsd(a, k);
     const mossaT = (a, k) => { const m = vista(a, k); return m == null ? (a.manca ? MANCA : `<span class="manca">non c'era ancora</span>`) : fr(m, pct(m)); };
-    /* o.sottoPerc dice in una frase come è contata la percentuale: serve dove i soldi sono entrati in più volte */
-    const eroe = (o, cosa) => { const k = S.periodo, gk = o.g[k];
-      return `<section class="eroe ${o.c || ''}"><p class="cosa">${cosa} · ${sf}</p><p class="big num">${eur(o.vale)}</p><p class="cambio">${fr(gk, seur(gk) + ' · ' + pct(mio(o, k), 2))} <span>${per(k, o)}</span></p>${o.sottoPerc ? `<p class="cosa perche">${esc(o.sottoPerc)}</p>` : ''}</section>`; };
+    /* o.sottoPerc spiega perché la percentuale del server (o.perc) è un'altra: si mostra solo nei periodi in cui i due numeri, scritti con due decimali, sono davvero diversi */
+    const eroe = (o, cosa) => { const k = S.periodo, gk = o.g[k], m = mio(o, k), altra = o.sottoPerc && o.perc && o.perc[k] != null && ar(m, 2) !== ar(o.perc[k], 2);
+      return `<section class="eroe ${o.c || ''}"><p class="cosa">${cosa} · ${sf}</p><p class="big num">${eur(o.vale)}</p><p class="cambio">${fr(gk, seur(gk) + ' · ' + pct(m, 2))} <span>${per(k, o)}</span></p>${altra ? `<p class="cosa perche">${esc(o.sottoPerc)}</p>` : ''}</section>`; };
     const grafico = o => { const k = S.periodo, mia = o.linea(k), nome = o.eConto ? W.tu : o.breve, rl = mia && rifLinea(o, k, mia[0]), con = S.rif === 'si' && !!rl, te = con || !mia ? null : tendenza(mia);
       return `<section class="grafico ${o.c || ''}">${W.giovane && o.giorni < 14 ? `<p class="vuoto">${W.giovane} <b>Siamo al giorno ${o.giorni}.</b></p>${seg('periodo', PCv, 'Periodo')}<p class="trova">${trova(o)}</p>` : !mia ? `<p class="vuoto">${SENZA}</p>${seg('periodo', PCv, 'Periodo')}<p class="trova">${trova(o)}</p>` :
         `<div class="legenda"><span class="quando"></span>${con ? `<span class="l rif"><i></i>${W.rif} <b class="num" data-l="1"></b></span>` : `<span class="l tend"><i></i>Tendenza <b>${te.parola}</b></span>`}</div>

@@ -142,6 +142,9 @@
           giorni: Math.max(1, fa(linea[0][0])), frase: semaforo, alt: `S&P 500 e la sua media a 200 giorni: adesso l'indice è ${su ? 'sopra' : 'sotto'} la media.` } } : {}),
         ...(prima.length ? { prima } : {}), ...(dopo.length ? { dopo } : {}), posizioni, chiuse,
         /* i numeri del desk per questa strategia: guadagno del fondo, percentuali del desk (perc), S&P 500 con gli stessi soldi negli stessi periodi (rif), linee, e i totali per il controllo */
+        /* la riga sotto la percentuale: dice come conta l'app. La frase sul desk è stata tolta il 23.12.2026: nei messaggi su Telegram quella percentuale non c'è.
+           C'è solo per le strategie che hanno avuto soldi aggiunti dopo la partenza; il motore la mostra solo nei periodi in cui i due numeri sono diversi */
+        ...((x.aumenti || []).length ? { sottoPerc: `Questa percentuale è il guadagno in euro diviso per i soldi che c'erano dentro, compresi quelli aggiunti.` } : {}),
         resaVera, resaNo, perc: Object.fromEntries(PC.map(k => [k, per[k].perc])), rif: Object.fromEntries(PC.map(k => [k, per[k].rif])), curve: curva, curva: unite,
         server: { vale: x.vale, g: Object.fromEntries(PC.map(k => [k, per[k].g])) },
         accesa: conto && !!x.partita && x.stato === 'attiva', comandi };

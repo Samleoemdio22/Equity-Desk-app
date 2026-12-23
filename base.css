@@ -89,6 +89,7 @@ h2 small{font-size:13px;font-weight:400;color:var(--faint);text-align:right}
 .eroe .big{margin-top:2px;font-size:var(--big);line-height:1.08;font-weight:700;letter-spacing:-.025em}
 .eroe .cambio{margin-top:8px;display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 8px;min-height:24px;font-size:16px;font-weight:700}
 .cambio>span:last-child{font-size:14px;font-weight:400;color:var(--faint)}
+.eroe .perche{margin-top:8px;max-width:38em;line-height:1.4}
 .trova{margin:8px 0 0!important;font-size:15px;line-height:1.4;color:var(--soft)}
 .grafico .trova{margin:14px var(--g) 0!important}
 .grafico .seg{margin-top:10px}
@@ -268,7 +269,7 @@ h2+.comando{margin-top:0}.comando+.comando{margin-top:12px}
 /* le corsie: al centro il metro, a destra chi lo batte, a sinistra chi resta indietro */
 .corsie li+li>.corsia{border-top:1px solid var(--line)}
 .corsia{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:8px 12px;min-height:64px;padding:12px 0}
-.corsia .chi b{white-space:normal}
+.corsia .chi :is(b,small){white-space:normal}   /* «Nel conto · 6 titoli · 494 € sul fondo» su uno schermo stretto va a capo, non si taglia */
 .val small{font-size:13px;font-weight:400;color:var(--soft)}
 .binario{grid-column:1/-1;position:relative;height:10px;border-radius:5px;background:var(--up)}
 .binario::after{content:"";position:absolute;top:-3px;bottom:-3px;left:calc(50% - 1px);width:2px;background:var(--faint)}

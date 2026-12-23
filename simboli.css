@@ -1,0 +1,3 @@
+/* La tessera del simbolo. Scritto da componi.mjs: qui i simboli sono le immagini in logos/, il carattere dalla rete non serve. */
+.sim{position:relative;display:inline-grid;place-items:center;flex:none;width:var(--sim,32px);height:var(--sim,32px);overflow:hidden}
+.sim b{font-size:calc(var(--sim,32px)*.36);line-height:1;letter-spacing:-.01em}

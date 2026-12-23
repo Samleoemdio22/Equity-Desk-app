@@ -4,25 +4,28 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="referrer" content="no-referrer">
-<meta name="theme-color" content="#0b0b0d">
+<meta name="theme-color" content="#05090a">
 <meta name="app" content="equity-desk-v3">
+<!-- La regola di sicurezza è quella dell'app di oggi, uguale lettera per lettera. -->
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' https://telegram.org https://cdn.jsdelivr.net; style-src 'self' https://fonts.googleapis.com; style-src-attr 'unsafe-inline'; font-src https://fonts.gstatic.com; connect-src wss://public.cloud.shiftr.io; worker-src blob:; img-src 'self' data:; base-uri 'none'; form-action 'none'">
 <title>Equity Desk</title>
 <link rel="icon" href="data:,">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600&display=swap">
-<link rel="stylesheet" href="style.css?v=8">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400..800&display=swap">
+<link rel="stylesheet" href="simboli.css?v=1">
+<link rel="stylesheet" href="base.css?v=1">
+<link rel="stylesheet" href="osservatorio.css?v=1">
 <script defer src="https://telegram.org/js/telegram-web-app.js"></script>
-<script defer src="https://cdn.jsdelivr.net/npm/mqtt@5.10.3/dist/mqtt.min.js"></script>
-<script defer src="app.js?v=9"></script>
+<script defer src="https://cdn.jsdelivr.net/npm/mqtt@5.10.3/dist/mqtt.min.js" integrity="sha384-2zQjVyInRn7TzkR04+eX+LIHdeOeDoi4HO1liY/ci1n9bXCb/nBziCckfkazOx6h" crossorigin="anonymous"></script>
+<script defer src="motore.js?v=1"></script>
+<script defer src="parole.js?v=1"></script>
+<script defer src="pezzi.js?v=1"></script>
+<script defer src="traduttore.js?v=1"></script>
+<script defer src="desk.js?v=1"></script>
+<!-- relay.js è il file di oggi, non ricopiato qui: resta dov'è sul server, senza una riga cambiata. -->
 <script defer src="relay.js?v=3"></script>
 </head>
 <body>
-<div class="shell">
-  <header><svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="#ffb84a" stroke-width="3.4" aria-hidden="true"><path d="M2 3.5h10M2 10h13M2 16.5h16"/></svg><span>Equity Desk</span><span id="ora" role="status"></span><button class="riprova" id="riprova" data-riprova hidden>Riprova</button></header>
-  <main id="view" aria-live="off"><div class="top eroe"><span class="osso" style="width:120px;height:18px"></span><span class="osso" style="width:230px;height:48px;margin:10px 0"></span><span class="osso" style="width:150px;height:20px"></span></div><span class="osso" style="height:250px;border-radius:20px"></span><span class="osso" style="height:120px;border-radius:20px"></span><p class="vuoto" id="attesa" role="status">Cerco l’ultimo aggiornamento…</p></main>
-</div>
-<nav aria-label="Schermate"><div id="tabs"></div></nav>
-<dialog id="sheet" aria-labelledby="sheet-t"></dialog>
+<div id="app"></div>
 </body>
 </html>

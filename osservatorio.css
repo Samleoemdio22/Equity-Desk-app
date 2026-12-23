@@ -1,0 +1,27 @@
+/* I colori e le forme di questa app. Scritto da componi.mjs dal prototipo equity-a-osservatorio.html: non ritoccare a mano. */
+/* Equity Desk, proposta A «Osservatorio»: di notte, davanti a uno strumento acceso.
+   Il palco è il cielo più scuro; il telo è il banco di lavoro, un tono sopra; le tessere un tono sopra ancora. Niente bordi: la profondità la fanno i toni.
+   Ambra = tu. Azzurro freddo = il metro (S&P 500). Verde e corallo solo per chi sale e chi scende, sempre con la freccia.
+   Carattere: Archivo, stretto nei numeri come le cifre di uno strumento. */
+:root{--bg:#0c1315;--palco:#05090a;--telo:#0c1315;--card:#141d20;--up:#1c282c;--line:#1f2c30;--ink:#f1f5f3;--soft:#b9c6c4;--faint:#8b9b99;
+  --acc:#f5ad3c;--acc-ink:#1b1203;--rif:#8fb3c9;--su:#72d8a6;--giu:#ff9079;--giu-ch:#2a1613;--fuoco:#f5ad3c;--legame:#f5ad3c;
+  --c1:#f5ad3c;--c2:#6fc3d6;--c3:#c9a0e8;--c4:#e889a8;--c5:#b7c36b;--cl:#4c595d;
+  --g:18px;--big:42px;--lembo:24px;--r-telo:26px;--r:16px;--r-s:12px;--r-sim:10px;--pollice:#1c282c;--pollice-ink:#f5ad3c;--velo:.3;
+  --font:"Archivo",system-ui,sans-serif;color-scheme:dark}
+body{background:var(--palco)}
+#app{font-stretch:95%}
+h1{font-size:26px;font-stretch:80%}
+h2{font-size:17px;font-stretch:88%}
+.eroe .big{font-stretch:74%;letter-spacing:-.01em}
+.chi b,.val b,.dati dd,.leg td,.marca b{font-stretch:86%}
+.dati dd{font-size:20px}
+.finti{color:var(--acc)}
+nav a[aria-current]{color:var(--acc)}
+.palco{--line:#141e21}
+.palco .seg{--pad:0px;background:none}
+.telo .seg{background:var(--card)}
+.tag{border-radius:6px}
+.tag.no{background:var(--giu-ch);color:var(--giu)}
+.vuoto{background:var(--card)}
+.kv dd,.campioni b{font-stretch:86%}
+.ora-stato{background:var(--card)}

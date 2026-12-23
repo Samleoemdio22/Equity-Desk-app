@@ -80,6 +80,9 @@
     /* ---- i titoli in mano: prezzo in euro per azione (lo dà la posizione più grande, che è la più precisa). Dei titoli venduti il desk non manda più il prezzo ---- */
     const A = { SPY: indice }, tre = tr => tr && tr.length > 1 ? (ultimo(tr) / tr[0] - 1) * 100 : null, inMano = fonte.flatMap(x => x.titoli || []);
     for (const t of [...inMano].sort((p, q) => q.q - p.q)) A[t.s] ||= { n: t.n, tipo: t.settore || 'Settore non mandato', p: t.v / t.q, manca: true, c: [null, null, null, null, null],
+      /* le mosse in dollari (cu, fatto come c): tr sono 28 prezzi in dollari sulle ultime 63 sedute, dal più vecchio; tr[27] è adesso, tr[25] cinque sedute fa, tr[18] ventuno, tr[0] sessantatré.
+         Valgono solo con 28 punti. Un anno non arriva. Restano fuori da c, che è in euro e serve ai conti */
+      ...(t.tr && t.tr.length === 28 ? { cu: [null, (t.tr[27] / t.tr[25] - 1) * 100, (t.tr[27] / t.tr[18] - 1) * 100, (t.tr[27] / t.tr[0] - 1) * 100, null] } : {}),
       ...(t.conti ? { conti: 'circa ' + il(t.conti) } : {}), ...(t.prev ? { prev: esc(t.prev) } : {}),
       azienda: [['Prezzo in dollari', num(t.ora, 2) + ' $'], ...(tre(t.tr) == null ? [] : [['Negli ultimi 3 mesi, in dollari', pct(tre(t.tr))]]),
         ...(t.b && t.b.ricavi_pct != null ? [['Vendite, su un anno fa', pct(t.b.ricavi_pct)]] : []), ...(t.b && t.b.utile_sorpresa != null ? [['Utile', t.b.utile_sorpresa > 1 ? 'Molto sopra il solito' : t.b.utile_sorpresa > 0 ? 'Sopra il solito' : 'Sotto il solito']] : [])] };
@@ -142,9 +145,8 @@
           giorni: Math.max(1, fa(linea[0][0])), frase: semaforo, alt: `S&P 500 e la sua media a 200 giorni: adesso l'indice è ${su ? 'sopra' : 'sotto'} la media.` } } : {}),
         ...(prima.length ? { prima } : {}), ...(dopo.length ? { dopo } : {}), posizioni, chiuse,
         /* i numeri del desk per questa strategia: guadagno del fondo, percentuali del desk (perc), S&P 500 con gli stessi soldi negli stessi periodi (rif), linee, e i totali per il controllo */
-        /* la riga sotto la percentuale: dice come conta l'app. La frase sul desk è stata tolta il 23.12.2026: nei messaggi su Telegram quella percentuale non c'è.
-           C'è solo per le strategie che hanno avuto soldi aggiunti dopo la partenza; il motore la mostra solo nei periodi in cui i due numeri sono diversi */
-        ...((x.aumenti || []).length ? { sottoPerc: `Questa percentuale è il guadagno in euro diviso per i soldi che c'erano dentro, compresi quelli aggiunti.` } : {}),
+        /* la riga sotto la percentuale: una frase su come conta l'app, vera in ogni periodo. C'è solo per le strategie che hanno avuto soldi aggiunti dopo la partenza */
+        ...((x.aumenti || []).length ? { sottoPerc: "Percentuale: il guadagno del periodo diviso per i soldi che c'erano dentro, cioè quanto valeva all'inizio del periodo più quelli aggiunti dopo." } : {}),
         resaVera, resaNo, perc: Object.fromEntries(PC.map(k => [k, per[k].perc])), rif: Object.fromEntries(PC.map(k => [k, per[k].rif])), curve: curva, curva: unite,
         server: { vale: x.vale, g: Object.fromEntries(PC.map(k => [k, per[k].g])) },
         accesa: conto && !!x.partita && x.stato === 'attiva', comandi };
